@@ -18,3 +18,5 @@ rootProject.name = "DocumentWorkspace"
 
 include(":app")
 include(":core:model")
+
+include(":document:api")
