@@ -144,6 +144,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":document:pdf"))
 
 
     implementation("androidx.startup:startup-runtime:1.1.1")
