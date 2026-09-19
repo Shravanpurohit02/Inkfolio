@@ -143,6 +143,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
  
 
 dependencies {
+    implementation(project(":core:model"))
 
 
     implementation("androidx.startup:startup-runtime:1.1.1")
