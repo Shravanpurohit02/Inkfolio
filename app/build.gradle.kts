@@ -145,9 +145,12 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":document:pdf"))
+    implementation(project(":document:api"))
+    implementation(project(":document:selection"))
 
 
     implementation("androidx.startup:startup-runtime:1.1.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.1")
     implementation("androidx.interpolator:interpolator:1.0.0")
     implementation("com.google.android.material:material:1.9.0")
     implementation("androidx.appcompat:appcompat:1.6.1")

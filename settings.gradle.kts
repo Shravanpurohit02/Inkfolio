@@ -22,3 +22,4 @@ include(":core:model")
 include(":document:api")
 
 include(":document:pdf")
+include(":document:selection")

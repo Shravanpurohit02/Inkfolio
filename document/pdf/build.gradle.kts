@@ -29,4 +29,9 @@ dependencies {
     implementation(project(":document:api"))
     implementation(project(":core:model"))
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.1")
 }

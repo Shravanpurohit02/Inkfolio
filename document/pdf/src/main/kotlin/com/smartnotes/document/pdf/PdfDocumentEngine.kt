@@ -17,6 +17,7 @@ import com.smartnotes.document.api.RenderViewport
 import com.smartnotes.document.api.RenderedPage
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.font.PDType3Font
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import java.io.Closeable
@@ -25,6 +26,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 class PdfDocumentEngine(
     context: Context
@@ -325,7 +327,15 @@ class PdfDocumentEngine(
             val x = text.xDirAdj
             val y = text.yDirAdj
             val width = max(0f, text.widthDirAdj)
-            val height = max(0f, text.heightDir)
+
+            val verticalBounds = fontVerticalBounds(text)
+            val yScale = abs(text.textMatrix.scalingFactorY)
+
+            val rawTop = y - verticalBounds.second * yScale
+            val rawBottom = y - verticalBounds.first * yScale
+
+            val top = min(rawTop, rawBottom)
+            val bottom = max(rawTop, rawBottom)
 
             var offset = 0
 
@@ -346,15 +356,51 @@ class PdfDocumentEngine(
                     codePoint = codePoint,
                     rect = TextRect(
                         left = charLeft.toDouble(),
-                        top = y.toDouble(),
+                        top = top.toDouble(),
                         right = charRight.toDouble(),
-                        bottom = (y + height).toDouble()
+                        bottom = bottom.toDouble()
                     )
                 )
 
                 offset += codePointLength
             }
         }
+
+        private fun fontVerticalBounds(
+            text: TextPosition
+        ): Pair<Float, Float> {
+            val font = text.font
+            val boundingBox = font.boundingBox
+
+            val lowerLeftY = boundingBox.lowerLeftY
+            val upperRightY = boundingBox.upperRightY
+
+            if (font is PDType3Font) {
+                val fontMatrix = font.fontMatrix
+
+                val lower =
+                    fontMatrix.transformPoint(
+                        0f,
+                        lowerLeftY
+                    ).y
+
+                val upper =
+                    fontMatrix.transformPoint(
+                        0f,
+                        upperRightY
+                    ).y
+
+                return min(lower, upper) to max(lower, upper)
+            }
+
+            val scale = 1f / 1000f
+
+            val lower = lowerLeftY * scale
+            val upper = upperRightY * scale
+
+            return min(lower, upper) to max(lower, upper)
+        }
+
 
         fun result(pageIndex: Int): PageText {
             val ordered = positioned.sortedWith(
@@ -387,7 +433,20 @@ class PdfDocumentEngine(
                         verticalDistance <= previousHeight * 0.5
 
                     if (!sameLine) {
+                        val characterIndex = text.length
+
                         text.append('\n')
+
+                        characters += CharacterGeometry(
+                            characterIndex = characterIndex,
+                            codePoint = '\n'.code,
+                            rect = TextRect(
+                                left = previousCharacter.rect.left,
+                                top = previousCharacter.rect.bottom,
+                                right = previousCharacter.rect.left,
+                                bottom = previousCharacter.rect.bottom
+                            )
+                        )
                     } else {
                         val horizontalGap =
                             current.rect.left -
@@ -400,7 +459,20 @@ class PdfDocumentEngine(
                             )
 
                         if (horizontalGap > estimatedSpace) {
+                            val characterIndex = text.length
+
                             text.append(' ')
+
+                            characters += CharacterGeometry(
+                                characterIndex = characterIndex,
+                                codePoint = ' '.code,
+                                rect = TextRect(
+                                    left = previousCharacter.rect.right,
+                                    top = previousCharacter.rect.top,
+                                    right = max(previousCharacter.rect.right, current.rect.left),
+                                    bottom = previousCharacter.rect.bottom
+                                )
+                            )
                         }
                     }
                 }
@@ -429,6 +501,10 @@ class PdfDocumentEngine(
                 previous = current
             }
 
+            check(characters.size == text.length) {
+                "Character geometry map mismatch: characters=${characters.size}, textLength=${text.length}"
+            }
+
             return PageText(
                 pageIndex = pageIndex,
                 text = text.toString(),
@@ -436,7 +512,6 @@ class PdfDocumentEngine(
             )
         }
     }
-
     private data class PositionedCharacter(
         val codePoint: Int,
         val rect: TextRect
