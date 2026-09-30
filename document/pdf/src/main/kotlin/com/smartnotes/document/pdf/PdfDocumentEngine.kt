@@ -13,6 +13,7 @@ import com.smartnotes.document.api.DocumentEngine
 import com.smartnotes.document.api.DocumentHandle
 import com.smartnotes.document.api.DocumentSearchHit
 import com.smartnotes.document.api.DocumentSource
+import com.smartnotes.document.api.PageSize
 import com.smartnotes.document.api.RenderViewport
 import com.smartnotes.document.api.RenderedPage
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -84,6 +85,27 @@ class PdfDocumentEngine(
     override suspend fun pageCount(document: DocumentHandle): Int {
         return requireDocument(document).useLocked {
             renderer.pageCount
+        }
+    }
+
+    override suspend fun pageSizes(
+        document: DocumentHandle
+    ): List<PageSize> {
+        return requireDocument(document).useLocked {
+            val count = renderer.pageCount
+            ArrayList<PageSize>(count).apply {
+                for (pageIndex in 0 until count) {
+                    renderer.openPage(pageIndex).use { page ->
+                        add(
+                            PageSize(
+                                pageIndex = pageIndex,
+                                widthPixels = page.width,
+                                heightPixels = page.height
+                            )
+                        )
+                    }
+                }
+            }
         }
     }
 

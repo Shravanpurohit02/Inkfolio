@@ -179,8 +179,19 @@ data class Excerpt(
 
 data class WorkspaceNote(
     val objectId: WorkspaceObjectId,
-    val text: String
-)
+    val projectId: ProjectId,
+    val text: String,
+    val sourceAnchor: SourceAnchor? = null,
+    val linkedExcerptId: WorkspaceObjectId? = null
+) {
+    init {
+        require(objectId.value.isNotBlank())
+        require(projectId.value.isNotBlank())
+        require(text.isNotBlank())
+        require(sourceAnchor == null || sourceAnchor.documentId.value.isNotBlank())
+        require(linkedExcerptId == null || linkedExcerptId.value.isNotBlank())
+    }
+}
 
 enum class ConnectionType {
     RELATED,
@@ -189,15 +200,46 @@ enum class ConnectionType {
     DERIVED
 }
 
+sealed interface WorkspaceConnectionEndpoint {
+
+    data class DocumentSource(
+        val documentId: DocumentId,
+        val sourceAnchor: SourceAnchor
+    ) : WorkspaceConnectionEndpoint {
+        init {
+            require(documentId.value.isNotBlank())
+            require(sourceAnchor.documentId == documentId)
+        }
+    }
+
+    data class WorkspaceObject(
+        val objectId: WorkspaceObjectId
+    ) : WorkspaceConnectionEndpoint {
+        init {
+            require(objectId.value.isNotBlank())
+        }
+    }
+
+    data class WorkspaceInk(
+        val strokeId: StrokeId,
+        val pointIndex: Int = -1
+    ) : WorkspaceConnectionEndpoint {
+        init {
+            require(strokeId.value.isNotBlank())
+            require(pointIndex >= -1)
+        }
+    }
+}
+
 data class WorkspaceConnection(
     val id: ConnectionId,
     val projectId: ProjectId,
-    val fromObjectId: WorkspaceObjectId,
-    val toObjectId: WorkspaceObjectId,
+    val from: WorkspaceConnectionEndpoint,
+    val to: WorkspaceConnectionEndpoint,
     val type: ConnectionType
 ) {
     init {
-        require(fromObjectId != toObjectId)
+        require(from != to)
     }
 }
 

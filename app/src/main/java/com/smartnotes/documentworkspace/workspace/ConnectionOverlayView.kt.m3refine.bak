@@ -1,0 +1,447 @@
+package com.smartnotes.documentworkspace.workspace
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
+import android.view.MotionEvent
+import android.view.View
+import com.smartnotes.core.model.SourceAnchor
+import com.smartnotes.core.model.WorkspaceConnection
+import com.smartnotes.core.model.WorkspaceObjectId
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
+
+class ConnectionOverlayView(
+    context: Context
+) : View(context) {
+
+    interface Listener {
+        fun findConnectionStartAt(
+            x: Float,
+            y: Float
+        ): WorkspaceObjectId?
+
+        fun workspaceObjectPoint(
+            objectId: WorkspaceObjectId
+        ): PointF?
+
+        fun sourceAnchorPoint(
+            anchor: SourceAnchor
+        ): PointF?
+
+        fun onConnectionGestureFinished(
+            objectId: WorkspaceObjectId,
+            x: Float,
+            y: Float
+        )
+
+        fun onConnectionClicked(
+            connection: WorkspaceConnection
+        )
+    }
+
+    private var listener: Listener? = null
+
+    private val connections =
+        ArrayList<WorkspaceConnection>()
+
+    private var activeObjectId: WorkspaceObjectId? = null
+    private var activeConnection: WorkspaceConnection? = null
+
+    private var previewX = 0f
+    private var previewY = 0f
+
+    private val connectionPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = 0xff3949ab.toInt()
+            alpha = 220
+        }
+
+    private val previewPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = 0xff3949ab.toInt()
+            alpha = 145
+        }
+
+    private val endpointPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = 0xff3949ab.toInt()
+            alpha = 235
+        }
+
+    fun setListener(listener: Listener?) {
+        this.listener = listener
+    }
+
+    fun setConnections(
+        newConnections: List<WorkspaceConnection>
+    ) {
+        connections.clear()
+        connections.addAll(newConnections)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+
+        val currentListener =
+            listener ?: return
+
+        connections.forEach { connection ->
+            val start =
+                currentListener.workspaceObjectPoint(
+                    connection.fromObjectId
+                ) ?: return@forEach
+
+            val end =
+                currentListener.sourceAnchorPoint(
+                    connection.sourceAnchor
+                ) ?: return@forEach
+
+            drawConnection(
+                canvas,
+                start,
+                end,
+                connectionPaint
+            )
+        }
+
+        val objectId = activeObjectId
+
+        if (objectId != null) {
+            val start =
+                currentListener.workspaceObjectPoint(
+                    objectId
+                )
+
+            if (start != null) {
+                drawConnection(
+                    canvas,
+                    start,
+                    PointF(
+                        previewX,
+                        previewY
+                    ),
+                    previewPaint
+                )
+            }
+        }
+    }
+
+    private fun drawConnection(
+        canvas: Canvas,
+        start: PointF,
+        end: PointF,
+        paint: Paint
+    ) {
+        val path = Path()
+
+        path.moveTo(
+            start.x,
+            start.y
+        )
+
+        val horizontalDistance =
+            abs(end.x - start.x)
+
+        val controlOffset =
+            max(
+                48f,
+                horizontalDistance * 0.35f
+            )
+
+        path.cubicTo(
+            start.x + controlOffset,
+            start.y,
+            end.x - controlOffset,
+            end.y,
+            end.x,
+            end.y
+        )
+
+        canvas.drawPath(
+            path,
+            paint
+        )
+
+        canvas.drawCircle(
+            end.x,
+            end.y,
+            5.5f,
+            endpointPaint
+        )
+    }
+
+    override fun onTouchEvent(
+        event: MotionEvent
+    ): Boolean {
+        val currentListener =
+            listener ?: return false
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val connection =
+                    findConnectionAt(
+                        event.x,
+                        event.y,
+                        currentListener
+                    )
+
+                if (connection != null) {
+                    activeConnection = connection
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+
+                val objectId =
+                    currentListener.findConnectionStartAt(
+                        event.x,
+                        event.y
+                    )
+
+                if (objectId != null) {
+                    activeObjectId = objectId
+                    previewX = event.x
+                    previewY = event.y
+
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    invalidate()
+
+                    return true
+                }
+
+                return false
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (activeObjectId != null) {
+                    previewX = event.x
+                    previewY = event.y
+                    invalidate()
+                    return true
+                }
+
+                if (activeConnection != null) {
+                    return true
+                }
+
+                return false
+            }
+
+            MotionEvent.ACTION_UP -> {
+                val objectId = activeObjectId
+
+                if (objectId != null) {
+                    currentListener.onConnectionGestureFinished(
+                        objectId,
+                        event.x,
+                        event.y
+                    )
+
+                    activeObjectId = null
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    invalidate()
+
+                    return true
+                }
+
+                val connection = activeConnection
+
+                if (connection != null) {
+                    currentListener.onConnectionClicked(
+                        connection
+                    )
+
+                    activeConnection = null
+                    parent?.requestDisallowInterceptTouchEvent(false)
+
+                    performClick()
+
+                    return true
+                }
+
+                return false
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                activeObjectId = null
+                activeConnection = null
+
+                parent?.requestDisallowInterceptTouchEvent(false)
+
+                invalidate()
+
+                return true
+            }
+        }
+
+        return false
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    private fun findConnectionAt(
+        x: Float,
+        y: Float,
+        currentListener: Listener
+    ): WorkspaceConnection? {
+        var bestConnection: WorkspaceConnection? = null
+        var bestDistance = Float.MAX_VALUE
+
+        connections.forEach { connection ->
+            val start =
+                currentListener.workspaceObjectPoint(
+                    connection.fromObjectId
+                ) ?: return@forEach
+
+            val end =
+                currentListener.sourceAnchorPoint(
+                    connection.sourceAnchor
+                ) ?: return@forEach
+
+            val distance =
+                distanceToCubic(
+                    x,
+                    y,
+                    start,
+                    end
+                )
+
+            if (
+                distance <= 18f &&
+                distance < bestDistance
+            ) {
+                bestConnection = connection
+                bestDistance = distance
+            }
+        }
+
+        return bestConnection
+    }
+
+    private fun distanceToCubic(
+        x: Float,
+        y: Float,
+        start: PointF,
+        end: PointF
+    ): Float {
+        val controlOffset =
+            max(
+                48f,
+                abs(end.x - start.x) * 0.35f
+            )
+
+        val c1x = start.x + controlOffset
+        val c1y = start.y
+        val c2x = end.x - controlOffset
+        val c2y = end.y
+
+        var previousX = start.x
+        var previousY = start.y
+        var minimum = Float.MAX_VALUE
+
+        for (step in 1..24) {
+            val t = step / 24f
+            val inverse = 1f - t
+
+            val pointX =
+                inverse * inverse * inverse * start.x +
+                    3f * inverse * inverse * t * c1x +
+                    3f * inverse * t * t * c2x +
+                    t * t * t * end.x
+
+            val pointY =
+                inverse * inverse * inverse * start.y +
+                    3f * inverse * inverse * t * c1y +
+                    3f * inverse * t * t * c2y +
+                    t * t * t * end.y
+
+            minimum =
+                minOf(
+                    minimum,
+                    distanceToSegment(
+                        x,
+                        y,
+                        previousX,
+                        previousY,
+                        pointX,
+                        pointY
+                    )
+                )
+
+            previousX = pointX
+            previousY = pointY
+        }
+
+        return minimum
+    }
+
+    private fun distanceToSegment(
+        px: Float,
+        py: Float,
+        ax: Float,
+        ay: Float,
+        bx: Float,
+        by: Float
+    ): Float {
+        val dx = bx - ax
+        val dy = by - ay
+
+        if (dx == 0f && dy == 0f) {
+            val ex = px - ax
+            val ey = py - ay
+
+            return sqrt(
+                ex * ex +
+                    ey * ey
+            )
+        }
+
+        val lengthSquared =
+            dx * dx + dy * dy
+
+        val projection =
+            (
+                (px - ax) * dx +
+                    (py - ay) * dy
+                ) / lengthSquared
+
+        val t =
+            projection.coerceIn(
+                0f,
+                1f
+            )
+
+        val closestX =
+            ax + t * dx
+
+        val closestY =
+            ay + t * dy
+
+        val ex =
+            px - closestX
+
+        val ey =
+            py - closestY
+
+        return sqrt(
+            ex * ex +
+                ey * ey
+        )
+    }
+}

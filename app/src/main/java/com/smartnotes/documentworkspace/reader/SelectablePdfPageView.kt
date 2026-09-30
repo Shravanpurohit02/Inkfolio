@@ -413,9 +413,6 @@ class SelectablePdfPageView(
         event: MotionEvent
     ): Boolean {
 
-        val currentBitmap =
-            bitmap ?: return false
-
         val currentText =
             pageText ?: return false
 

@@ -12,6 +12,11 @@ interface DocumentEngine {
 
     suspend fun pageCount(document: DocumentHandle): Int
 
+    suspend fun pageSizes(
+        document: DocumentHandle
+    ): List<PageSize>
+
+
     suspend fun render(
         document: DocumentHandle,
         pageIndex: Int,

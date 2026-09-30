@@ -1,0 +1,398 @@
+package com.smartnotes.documentworkspace.workspace
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
+import android.view.MotionEvent
+import android.view.View
+import com.smartnotes.core.model.WorkspaceConnection
+import com.smartnotes.core.model.WorkspaceConnectionEndpoint
+import com.smartnotes.core.model.WorkspaceObjectId
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
+
+class ConnectionOverlayView(
+    context: Context
+) : View(context) {
+
+    interface Listener {
+        fun findConnectionEndpointAt(
+            x: Float,
+            y: Float
+        ): WorkspaceConnectionEndpoint?
+
+        fun connectionEndpointPoint(
+            endpoint: WorkspaceConnectionEndpoint
+        ): PointF?
+
+        fun isPenActive(): Boolean
+
+        fun onConnectionGestureFinished(
+            endpoint: WorkspaceConnectionEndpoint,
+            x: Float,
+            y: Float
+        )
+
+        fun onConnectionClicked(
+            connection: WorkspaceConnection
+        )
+
+        fun selectedWorkspaceObjectId():
+            WorkspaceObjectId?
+    }
+
+    private var listener: Listener? = null
+
+    private val connections =
+        ArrayList<WorkspaceConnection>()
+
+    private var activeEndpoint: WorkspaceConnectionEndpoint? = null
+    private var activeConnection: WorkspaceConnection? = null
+
+    private var previewX = 0f
+    private var previewY = 0f
+
+    private val connectionPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = 0xff3949ab.toInt()
+            alpha = 220
+        }
+
+    private val previewPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = 0xff3949ab.toInt()
+            alpha = 145
+        }
+
+    private val endpointPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = 0xff3949ab.toInt()
+            alpha = 235
+        }
+
+    fun setListener(listener: Listener?) {
+        this.listener = listener
+    }
+
+    fun setConnections(
+        newConnections: List<WorkspaceConnection>
+    ) {
+        connections.clear()
+        connections.addAll(newConnections)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+
+        val currentListener =
+            listener ?: return
+
+        val selectedObjectId =
+            currentListener.selectedWorkspaceObjectId()
+
+        if (selectedObjectId != null) {
+            connections
+                .asSequence()
+                .filter {
+                    it.from ==
+                        WorkspaceConnectionEndpoint.WorkspaceObject(
+                            objectId = selectedObjectId
+                        )
+                }
+                .forEach { connection ->
+                    val start =
+                        currentListener.connectionEndpointPoint(
+                            connection.from
+                        ) ?: return@forEach
+
+                    val end =
+                        currentListener.connectionEndpointPoint(
+                            connection.to
+                        ) ?: return@forEach
+
+                    drawConnection(
+                        canvas,
+                        start,
+                        end,
+                        connectionPaint
+                    )
+                }
+        }
+
+        val endpoint = activeEndpoint
+
+        if (endpoint != null) {
+            val start =
+                currentListener.connectionEndpointPoint(
+                    endpoint
+                )
+
+            if (start != null) {
+                drawConnection(
+                    canvas,
+                    start,
+                    PointF(
+                        previewX,
+                        previewY
+                    ),
+                    previewPaint
+                )
+            }
+        }
+    }
+
+    private fun drawConnection(
+        canvas: Canvas,
+        start: PointF,
+        end: PointF,
+        paint: Paint
+    ) {
+        canvas.drawLine(
+            start.x,
+            start.y,
+            end.x,
+            end.y,
+            paint
+        )
+
+        canvas.drawCircle(
+            end.x,
+            end.y,
+            5.5f,
+            endpointPaint
+        )
+    }
+
+    override fun onTouchEvent(
+        event: MotionEvent
+    ): Boolean {
+        val currentListener =
+            listener ?: return false
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val connection =
+                    findConnectionAt(
+                        event.x,
+                        event.y,
+                        currentListener
+                    )
+
+                if (connection != null) {
+                    activeConnection = connection
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+
+                val endpoint =
+                    currentListener.findConnectionEndpointAt(
+                        event.x,
+                        event.y
+                    )
+
+                if (endpoint != null) {
+                    activeEndpoint = endpoint
+                    previewX = event.x
+                    previewY = event.y
+
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    invalidate()
+
+                    return true
+                }
+
+                return false
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (activeEndpoint != null) {
+                    previewX = event.x
+                    previewY = event.y
+                    invalidate()
+                    return true
+                }
+
+                if (activeConnection != null) {
+                    return true
+                }
+
+                return false
+            }
+
+            MotionEvent.ACTION_UP -> {
+                val endpoint = activeEndpoint
+
+                if (endpoint != null) {
+                    currentListener.onConnectionGestureFinished(
+                        endpoint,
+                        event.x,
+                        event.y
+                    )
+
+                    activeEndpoint = null
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    invalidate()
+
+                    return true
+                }
+
+                val connection = activeConnection
+
+                if (connection != null) {
+                    currentListener.onConnectionClicked(
+                        connection
+                    )
+
+                    activeConnection = null
+                    parent?.requestDisallowInterceptTouchEvent(false)
+
+                    performClick()
+
+                    return true
+                }
+
+                return false
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                activeEndpoint = null
+                activeConnection = null
+
+                parent?.requestDisallowInterceptTouchEvent(false)
+
+                invalidate()
+
+                return true
+            }
+        }
+
+        return false
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    private fun findConnectionAt(
+        x: Float,
+        y: Float,
+        currentListener: Listener
+    ): WorkspaceConnection? {
+        var bestConnection: WorkspaceConnection? = null
+        var bestDistance = Float.MAX_VALUE
+
+        connections.forEach { connection ->
+            val start =
+                currentListener.connectionEndpointPoint(
+                    connection.from
+                ) ?: return@forEach
+
+            val end =
+                currentListener.connectionEndpointPoint(
+                    connection.to
+                ) ?: return@forEach
+
+            val distance =
+                distanceToSegment(
+                    x,
+                    y,
+                    start,
+                    end
+                )
+
+            if (
+                distance <= 18f &&
+                distance < bestDistance
+            ) {
+                bestConnection = connection
+                bestDistance = distance
+            }
+        }
+
+        return bestConnection
+    }
+
+    private fun distanceToSegment(
+        x: Float,
+        y: Float,
+        start: PointF,
+        end: PointF
+    ): Float {
+        return distanceToSegment(
+            x,
+            y,
+            start.x,
+            start.y,
+            end.x,
+            end.y
+        )
+    }
+
+    private fun distanceToSegment(
+        px: Float,
+        py: Float,
+        ax: Float,
+        ay: Float,
+        bx: Float,
+        by: Float
+    ): Float {
+        val dx = bx - ax
+        val dy = by - ay
+
+        if (dx == 0f && dy == 0f) {
+            val ex = px - ax
+            val ey = py - ay
+
+            return sqrt(
+                ex * ex +
+                    ey * ey
+            )
+        }
+
+        val lengthSquared =
+            dx * dx + dy * dy
+
+        val projection =
+            (
+                (px - ax) * dx +
+                    (py - ay) * dy
+                ) / lengthSquared
+
+        val t =
+            projection.coerceIn(
+                0f,
+                1f
+            )
+
+        val closestX =
+            ax + t * dx
+
+        val closestY =
+            ay + t * dy
+
+        val ex =
+            px - closestX
+
+        val ey =
+            py - closestY
+
+        return sqrt(
+            ex * ex +
+                ey * ey
+        )
+    }
+}

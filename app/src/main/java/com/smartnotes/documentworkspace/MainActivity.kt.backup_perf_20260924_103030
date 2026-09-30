@@ -1,0 +1,2078 @@
+package com.smartnotes.documentworkspace
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.PointF
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import com.smartnotes.core.model.AnnotationSpace
+import com.smartnotes.core.model.ConnectionId
+import com.smartnotes.core.model.ConnectionType
+import com.smartnotes.core.model.DocumentId
+import com.smartnotes.core.model.Excerpt
+import com.smartnotes.core.model.InkTool
+import com.smartnotes.core.model.ProjectId
+import com.smartnotes.core.model.Stroke
+import com.smartnotes.core.model.StrokeId
+import com.smartnotes.core.model.StrokePoint
+import com.smartnotes.core.model.WorkspaceConnection
+import com.smartnotes.core.model.WorkspaceConnectionTarget
+import com.smartnotes.core.model.WorkspaceObjectId
+import com.smartnotes.core.model.WorkspaceNote
+import com.smartnotes.document.api.DocumentHandle
+import com.smartnotes.document.api.DocumentSource
+import com.smartnotes.document.api.RenderViewport
+import com.smartnotes.document.pdf.PdfDocumentEngine
+import com.smartnotes.document.selection.SelectionResult
+import com.smartnotes.documentworkspace.reader.DocumentViewport
+import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceState
+import com.smartnotes.documentworkspace.persistence.PersistedDocumentStroke
+import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceConnection
+import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceStroke
+import com.smartnotes.documentworkspace.persistence.WorkspacePersistence
+import com.smartnotes.documentworkspace.workspace.ConnectionOverlayView
+import com.smartnotes.documentworkspace.workspace.SourceAnchorFactory
+import com.smartnotes.documentworkspace.workspace.WorkspaceView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : Activity() {
+
+    companion object {
+        private const val OPEN_DOCUMENT_REQUEST_CODE = 1001
+        private const val RENDER_WIDTH_PIXELS = 1600
+        private const val RENDER_HEIGHT_PIXELS = 2200
+    }
+
+    private val activityScope =
+        CoroutineScope(
+            SupervisorJob() +
+                Dispatchers.Main.immediate
+        )
+
+    private lateinit var statusText: TextView
+    private lateinit var openButton: Button
+    private lateinit var addExcerptButton: Button
+    private lateinit var addNoteButton: Button
+    private lateinit var selectToolButton: Button
+    private lateinit var penToolButton: Button
+    private lateinit var highlightToolButton: Button
+    private lateinit var eraserToolButton: Button
+    private lateinit var undoButton: Button
+    private lateinit var redoButton: Button
+    private lateinit var progressBar: ProgressBar
+    private lateinit var documentViewport: DocumentViewport
+    private lateinit var workspaceView: WorkspaceView
+    private lateinit var connectionOverlay: ConnectionOverlayView
+
+    private val documentEngine by lazy {
+        PdfDocumentEngine(applicationContext)
+    }
+
+    private var documentHandle: DocumentHandle? = null
+
+    private val displayedBitmaps =
+        ArrayList<Bitmap>()
+
+    private val pageTexts =
+        ArrayList<com.smartnotes.core.model.PageText>()
+
+    private var currentProjectId:
+        ProjectId? = null
+
+    private var currentDocumentId:
+        DocumentId? = null
+
+    private var currentSelection:
+        SelectionResult? = null
+
+    private enum class AnnotationHistorySurface {
+        DOCUMENT,
+        WORKSPACE
+    }
+
+    private var lastAnnotationHistorySurface:
+        AnnotationHistorySurface? = null
+
+    private val workspacePersistence by lazy {
+        WorkspacePersistence(applicationContext)
+    }
+
+    private val workspaceConnections =
+        ArrayList<WorkspaceConnection>()
+
+    private var currentSourceUri:
+        String? = null
+
+    private var currentDisplayName:
+        String? = null
+
+    override fun onCreate(
+        savedInstanceState: Bundle?
+    ) {
+        super.onCreate(
+            savedInstanceState
+        )
+
+        buildReaderUi()
+
+        val persistedState =
+            workspacePersistence.load()
+
+        if (persistedState != null) {
+            try {
+                loadPdf(
+                    uri = Uri.parse(
+                        persistedState.sourceUri
+                    ),
+                    restoreState = persistedState
+                )
+            } catch (error: Throwable) {
+                android.util.Log.e(
+                    "DocumentWorkspace",
+                    "PERSISTED_WORKSPACE_RESTORE_START_FAILED",
+                    error
+                )
+
+                workspacePersistence.clear()
+
+                statusText.text =
+                    "Saved workspace could not be restored."
+            }
+        }
+    }
+
+    private fun buildReaderUi() {
+        val root =
+            LinearLayout(this).apply {
+                orientation =
+                    LinearLayout.VERTICAL
+
+                setBackgroundColor(
+                    Color.WHITE
+                )
+            }
+
+        val toolbar =
+            LinearLayout(this).apply {
+                orientation =
+                    LinearLayout.HORIZONTAL
+
+                gravity =
+                    Gravity.CENTER_VERTICAL
+
+                setPadding(
+                    dp(16),
+                    dp(12),
+                    dp(16),
+                    dp(8)
+                )
+            }
+
+        val title =
+            TextView(this).apply {
+                text =
+                    "DocumentWorkspace"
+
+                textSize =
+                    24f
+
+                setTextColor(
+                    Color.BLACK
+                )
+
+                layoutParams =
+                    LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+            }
+
+        openButton =
+            Button(this).apply {
+                text =
+                    "OPEN PDF"
+
+                setOnClickListener {
+                    openPdfPicker()
+                }
+            }
+
+        toolbar.addView(title)
+        toolbar.addView(openButton)
+
+        statusText =
+            TextView(this).apply {
+                text =
+                    "No PDF opened"
+
+                textSize =
+                    16f
+
+                setTextColor(
+                    Color.DKGRAY
+                )
+
+                setPadding(
+                    dp(16),
+                    dp(4),
+                    dp(16),
+                    dp(4)
+                )
+            }
+
+        addExcerptButton =
+            Button(this).apply {
+                text =
+                    "ADD TO WORKSPACE"
+
+                isEnabled = false
+
+                setOnClickListener {
+                    createExcerptFromSelection()
+                }
+            }
+
+        addNoteButton =
+            Button(this).apply {
+                text = "NOTE"
+                isEnabled = false
+                setOnClickListener {
+                    createWorkspaceNote()
+                }
+            }
+
+        progressBar =
+            ProgressBar(this).apply {
+                visibility =
+                    ProgressBar.GONE
+            }
+
+        documentViewport =
+            DocumentViewport(this)
+
+        selectToolButton =
+            Button(this).apply {
+                text = "SELECT"
+                setOnClickListener {
+                    documentViewport.setInkTool(null)
+                    workspaceView.setInkTool(null)
+                    updateAnnotationToolButtons()
+                }
+            }
+
+        penToolButton =
+            Button(this).apply {
+                text = "PEN"
+                setOnClickListener {
+                    documentViewport.setInkTool(InkTool.PEN)
+                    workspaceView.setInkTool(InkTool.PEN)
+                    updateAnnotationToolButtons()
+                }
+            }
+
+        highlightToolButton =
+            Button(this).apply {
+                text = "HIGHLIGHT"
+                setOnClickListener {
+                    documentViewport.setInkTool(InkTool.HIGHLIGHTER)
+                    workspaceView.setInkTool(InkTool.HIGHLIGHTER)
+                    updateAnnotationToolButtons()
+                }
+            }
+
+        eraserToolButton =
+            Button(this).apply {
+                text = "ERASER"
+                setOnClickListener {
+                    documentViewport.setInkTool(InkTool.ERASER)
+                    workspaceView.setInkTool(InkTool.ERASER)
+                    updateAnnotationToolButtons()
+                }
+            }
+
+        undoButton =
+            Button(this).apply {
+                text = "UNDO"
+                isEnabled = false
+                setOnClickListener {
+                    when (lastAnnotationHistorySurface) {
+                        AnnotationHistorySurface.DOCUMENT ->
+                            documentViewport.undoAnnotations()
+
+                        AnnotationHistorySurface.WORKSPACE ->
+                            workspaceView.undoAnnotations()
+
+                        null ->
+                            false
+                    }
+
+                    updateAnnotationHistoryButtons()
+                    updateAnnotationToolButtons()
+                }
+            }
+
+        redoButton =
+            Button(this).apply {
+                text = "REDO"
+                isEnabled = false
+                setOnClickListener {
+                    when (lastAnnotationHistorySurface) {
+                        AnnotationHistorySurface.DOCUMENT ->
+                            documentViewport.redoAnnotations()
+
+                        AnnotationHistorySurface.WORKSPACE ->
+                            workspaceView.redoAnnotations()
+
+                        null ->
+                            false
+                    }
+
+                    updateAnnotationHistoryButtons()
+                    updateAnnotationToolButtons()
+                }
+            }
+
+        workspaceView =
+            WorkspaceView(this)
+
+        connectionOverlay =
+            ConnectionOverlayView(this)
+
+        documentViewport.setListener(
+            object :
+                DocumentViewport.Listener {
+
+                override fun onSelectionChanged(
+                    selection: SelectionResult
+                ) {
+                    currentSelection =
+                        selection
+
+                    if (pageTexts.isNotEmpty()) {
+                        val totalCharacters =
+                            pageTexts.sumOf { it.text.length }
+
+                        statusText.text =
+                            "Page ${selection.pageIndex + 1} of " +
+                                "${pageTexts.size} • " +
+                                "$totalCharacters text chars"
+                    }
+
+                    addExcerptButton.isEnabled =
+                        currentDocumentId != null
+                    addNoteButton.isEnabled =
+                        currentProjectId != null
+
+                    android.util.Log.i(
+                        "DocumentWorkspace",
+                        "TEXT_SELECTION " +
+                            "page=${selection.pageIndex} " +
+                            "start=${selection.range.startCharacter} " +
+                            "end=${selection.range.endCharacter} " +
+                            "length=${selection.range.length}"
+                    )
+                }
+
+                override fun onSelectionCleared() {
+                    currentSelection =
+                        null
+
+                    addExcerptButton.isEnabled =
+                        false
+                    addNoteButton.isEnabled =
+                        currentProjectId != null
+                }
+
+                override fun onAnnotationsChanged() {
+                    lastAnnotationHistorySurface =
+                        AnnotationHistorySurface.DOCUMENT
+
+                    saveWorkspaceState()
+                    updateAnnotationHistoryButtons()
+                }
+
+                override fun onViewportChanged() {
+                    connectionOverlay.invalidate()
+                }
+            }
+        )
+
+        workspaceView.setListener(
+            object :
+                WorkspaceView.Listener {
+
+                override fun onExcerptClicked(
+                    excerpt: Excerpt
+                ) {
+                    focusExcerptSource(
+                        excerpt
+                    )
+                }
+
+                override fun onNoteClicked(
+                    note: WorkspaceNote
+                ) {
+                    editWorkspaceNote(note)
+                }
+
+                override fun onWorkspaceChanged() {
+                    connectionOverlay.invalidate()
+                    saveWorkspaceState()
+                }
+
+                override fun onWorkspaceAnnotationsChanged() {
+                    lastAnnotationHistorySurface =
+                        AnnotationHistorySurface.WORKSPACE
+
+                    connectionOverlay.invalidate()
+                    saveWorkspaceState()
+                    updateAnnotationHistoryButtons()
+                }
+
+                override fun onWorkspaceVisualChanged() {
+                    connectionOverlay.invalidate()
+                }
+            }
+        )
+
+        root.addView(
+            toolbar,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        root.addView(
+            statusText,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val actionRow =
+            LinearLayout(this).apply {
+                orientation =
+                    LinearLayout.HORIZONTAL
+
+                gravity =
+                    Gravity.CENTER_VERTICAL
+
+                setPadding(
+                    dp(12),
+                    0,
+                    dp(12),
+                    dp(4)
+                )
+
+                addView(
+                    addExcerptButton,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                )
+
+                addView(
+                    addNoteButton,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                )
+
+                addView(
+                    selectToolButton,
+                    LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                )
+
+                addView(
+                    penToolButton,
+                    LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                )
+
+                addView(
+                    highlightToolButton,
+                    LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                )
+
+                addView(
+                    eraserToolButton,
+                    LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                )
+
+                addView(
+                    undoButton,
+                    LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                )
+
+                addView(
+                    redoButton,
+                    LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                )
+            }
+
+        connectionOverlay.setListener(
+            object :
+                ConnectionOverlayView.Listener {
+
+                override fun workspacePointFromOverlay(
+                    x: Float,
+                    y: Float
+                ): PointF {
+                    return pointInView(
+                        connectionOverlay,
+                        workspaceView,
+                        x,
+                        y
+                    )
+                }
+
+                override fun findWorkspaceObjectAt(
+                    x: Float,
+                    y: Float
+                ): WorkspaceObjectId? {
+                    return workspaceView.findWorkspaceObjectAt(
+                        x,
+                        y
+                    )
+                }
+
+                override fun findConnectionStartAt(
+                    x: Float,
+                    y: Float
+                ): WorkspaceObjectId? {
+                    val point =
+                        pointInView(
+                            connectionOverlay,
+                            workspaceView,
+                            x,
+                            y
+                        )
+
+                    return workspaceView.findConnectionHandleAt(
+                        point.x,
+                        point.y
+                    )
+                }
+
+                override fun workspaceObjectPoint(
+                    objectId: WorkspaceObjectId
+                ): PointF? {
+                    val point =
+                        workspaceView.connectionHandleCenterInView(
+                            objectId
+                        ) ?: return null
+
+                    return pointInView(
+                        workspaceView,
+                        connectionOverlay,
+                        point.x,
+                        point.y
+                    )
+                }
+
+                override fun connectionTargetPoint(
+                    target: WorkspaceConnectionTarget
+                ): PointF? {
+                    return when (target) {
+                        is WorkspaceConnectionTarget.DocumentSource -> {
+                            val point =
+                                documentViewport.sourceAnchorCenterInView(
+                                    target.sourceAnchor
+                                ) ?: return null
+
+                            pointInView(
+                                documentViewport,
+                                connectionOverlay,
+                                point.x,
+                                point.y
+                            )
+                        }
+
+                        is WorkspaceConnectionTarget.WorkspaceObject -> {
+                            val point =
+                                workspaceView.connectionHandleCenterInView(
+                                    target.objectId
+                                ) ?: return null
+
+                            pointInView(
+                                workspaceView,
+                                connectionOverlay,
+                                point.x,
+                                point.y
+                            )
+                        }
+                    }
+                }
+
+                override fun isPenActive(): Boolean {
+                    return workspaceView.getInkTool() == InkTool.PEN
+                }
+
+                override fun onConnectionGestureFinished(
+                    objectId: WorkspaceObjectId,
+                    x: Float,
+                    y: Float
+                ) {
+                    createConnectionFromGesture(
+                        objectId,
+                        x,
+                        y
+                    )
+                }
+
+                override fun onConnectionClicked(
+                    connection: WorkspaceConnection
+                ) {
+                    focusConnectionSource(
+                        connection
+                    )
+                }
+
+                override fun selectedWorkspaceObjectId():
+                    WorkspaceObjectId? {
+                    return workspaceView.selectedWorkspaceObjectId()
+                }
+            }
+        )
+
+        root.addView(
+            actionRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        root.addView(
+            progressBar,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val isLandscape =
+            resources.configuration.orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+        val workspaceLabel =
+            TextView(this).apply {
+                text =
+                    "WORKSPACE"
+
+                textSize =
+                    13f
+
+                setTextColor(
+                    Color.DKGRAY
+                )
+
+                setPadding(
+                    dp(12),
+                    dp(6),
+                    dp(12),
+                    dp(6)
+                )
+            }
+
+        val workspacePane =
+            LinearLayout(this).apply {
+                orientation =
+                    LinearLayout.VERTICAL
+            }
+
+        workspacePane.addView(
+            workspaceLabel,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        workspacePane.addView(
+            workspaceView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
+
+        val readerWorkspaceContainer =
+            LinearLayout(this).apply {
+                orientation =
+                    if (isLandscape) {
+                        LinearLayout.HORIZONTAL
+                    } else {
+                        LinearLayout.VERTICAL
+                    }
+            }
+
+        if (isLandscape) {
+            readerWorkspaceContainer.addView(
+                documentViewport,
+                LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0.60f
+                )
+            )
+
+            readerWorkspaceContainer.addView(
+                workspacePane,
+                LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0.40f
+                )
+            )
+        } else {
+            readerWorkspaceContainer.addView(
+                documentViewport,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    0.60f
+                )
+            )
+
+            readerWorkspaceContainer.addView(
+                workspacePane,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    0.40f
+                )
+            )
+        }
+
+        val readerWorkspaceFrame =
+            FrameLayout(this)
+
+        readerWorkspaceFrame.addView(
+            readerWorkspaceContainer,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        readerWorkspaceFrame.addView(
+            connectionOverlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        root.addView(
+            readerWorkspaceFrame,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
+
+        setContentView(root)
+    }
+
+    private fun pointInView(
+        from: View,
+        to: View,
+        x: Float,
+        y: Float
+    ): PointF {
+        val fromLocation = IntArray(2)
+        val toLocation = IntArray(2)
+
+        from.getLocationOnScreen(fromLocation)
+        to.getLocationOnScreen(toLocation)
+
+        return PointF(
+            x +
+                fromLocation[0] -
+                toLocation[0],
+            y +
+                fromLocation[1] -
+                toLocation[1]
+        )
+    }
+
+    private fun createConnectionFromGesture(
+        objectId: WorkspaceObjectId,
+        overlayX: Float,
+        overlayY: Float
+    ) {
+        val projectId =
+            currentProjectId ?: return
+
+        val workspacePoint =
+            pointInView(
+                connectionOverlay,
+                workspaceView,
+                overlayX,
+                overlayY
+            )
+
+        val workspaceTargetId =
+            workspaceView.findWorkspaceObjectAt(
+                workspacePoint.x,
+                workspacePoint.y
+            )
+
+        if (
+            workspaceTargetId != null &&
+            workspaceTargetId != objectId
+        ) {
+            val target =
+                WorkspaceConnectionTarget.WorkspaceObject(
+                    objectId = workspaceTargetId
+                )
+
+            val duplicate =
+                workspaceConnections.any { existing ->
+                    existing.fromObjectId == objectId &&
+                        existing.target == target
+                }
+
+            if (duplicate) {
+                statusText.text =
+                    "These workspace objects are already connected."
+                return
+            }
+
+            workspaceConnections +=
+                WorkspaceConnection(
+                    id = ConnectionId.new(),
+                    projectId = projectId,
+                    fromObjectId = objectId,
+                    target = target,
+                    type = ConnectionType.RELATED
+                )
+
+            connectionOverlay.setConnections(
+                workspaceConnections
+            )
+
+            saveWorkspaceState()
+
+            statusText.text =
+                "Workspace connection created."
+
+            return
+        }
+
+        val documentId =
+            currentDocumentId ?: run {
+                statusText.text =
+                    "No document is currently open."
+                return
+            }
+
+        val selection =
+            currentSelection ?: run {
+                statusText.text =
+                    "Select a PDF passage before creating a connection."
+                return
+            }
+
+        val documentPoint =
+            pointInView(
+                connectionOverlay,
+                documentViewport,
+                overlayX,
+                overlayY
+            )
+
+        if (
+            !documentViewport.isPointInsideCurrentSelection(
+                documentPoint.x,
+                documentPoint.y
+            )
+        ) {
+            statusText.text =
+                "Release on the selected PDF passage or another workspace object."
+            return
+        }
+
+        val pageText =
+            pageTexts.getOrNull(
+                selection.pageIndex
+            ) ?: run {
+                statusText.text =
+                    "Selected PDF page is unavailable."
+                return
+            }
+
+        val sourceAnchor =
+            try {
+                SourceAnchorFactory.create(
+                    documentId,
+                    pageText,
+                    selection
+                )
+            } catch (error: Throwable) {
+                android.util.Log.e(
+                    "DocumentWorkspace",
+                    "CONNECTION_ANCHOR_CREATE_FAILED",
+                    error
+                )
+
+                statusText.text =
+                    "The selected passage could not be anchored."
+                return
+            }
+
+        val target =
+            WorkspaceConnectionTarget.DocumentSource(
+                documentId = documentId,
+                sourceAnchor = sourceAnchor
+            )
+
+        val duplicate =
+            workspaceConnections.any { existing ->
+                existing.fromObjectId == objectId &&
+                    existing.target == target
+            }
+
+        if (duplicate) {
+            statusText.text =
+                "This passage is already connected."
+            return
+        }
+
+        workspaceConnections +=
+            WorkspaceConnection(
+                id = ConnectionId.new(),
+                projectId = projectId,
+                fromObjectId = objectId,
+                target = target,
+                type = ConnectionType.RELATED
+            )
+
+        connectionOverlay.setConnections(
+            workspaceConnections
+        )
+
+        saveWorkspaceState()
+
+        statusText.text =
+            "Connection created."
+    }
+
+    private fun focusConnectionSource(
+        connection: WorkspaceConnection
+    ) {
+        when (val target = connection.target) {
+            is WorkspaceConnectionTarget.WorkspaceObject -> {
+                if (
+                    workspaceView.selectWorkspaceObject(
+                        target.objectId
+                    )
+                ) {
+                    statusText.text =
+                        "Connected workspace object selected."
+                } else {
+                    statusText.text =
+                        "Connected workspace object is unavailable."
+                }
+            }
+
+            is WorkspaceConnectionTarget.DocumentSource -> {
+                val documentId =
+                    currentDocumentId
+
+                if (
+                    documentId == null ||
+                    documentId != target.documentId
+                ) {
+                    statusText.text =
+                        "Connection belongs to another document."
+                    return
+                }
+
+                val pageText =
+                    pageTexts.getOrNull(
+                        target.sourceAnchor.pageIndex
+                    ) ?: run {
+                        statusText.text =
+                            "Connected source page is unavailable."
+                        return
+                    }
+
+                val start =
+                    target.sourceAnchor.range.startCharacter
+
+                val end =
+                    target.sourceAnchor.range.endCharacter
+
+                if (
+                    start < 0 ||
+                    end < start ||
+                    end > pageText.text.length
+                ) {
+                    statusText.text =
+                        "Source text changed; exact anchor rejected."
+                    return
+                }
+
+                val actualText =
+                    pageText.text.substring(
+                        start,
+                        end
+                    )
+
+                if (
+                    actualText !=
+                        target.sourceAnchor.selectedText
+                ) {
+                    statusText.text =
+                        "Source text changed; exact anchor rejected."
+                    return
+                }
+
+                documentViewport.focusSelection(
+                    pageIndex =
+                        target.sourceAnchor.pageIndex,
+                    startCharacter =
+                        start,
+                    endCharacter =
+                        end
+                )
+
+                statusText.text =
+                    "Connected source passage focused."
+            }
+        }
+    }
+
+    private fun updateAnnotationHistoryButtons() {
+        val surface =
+            lastAnnotationHistorySurface
+
+        undoButton.isEnabled =
+            when (surface) {
+                AnnotationHistorySurface.DOCUMENT ->
+                    documentViewport.canUndoAnnotations()
+
+                AnnotationHistorySurface.WORKSPACE ->
+                    workspaceView.canUndoAnnotations()
+
+                null ->
+                    false
+            }
+
+        redoButton.isEnabled =
+            when (surface) {
+                AnnotationHistorySurface.DOCUMENT ->
+                    documentViewport.canRedoAnnotations()
+
+                AnnotationHistorySurface.WORKSPACE ->
+                    workspaceView.canRedoAnnotations()
+
+                null ->
+                    false
+            }
+    }
+
+    private fun updateAnnotationToolButtons() {
+        val activeTool =
+            documentViewport.getInkTool()
+
+        selectToolButton.isEnabled =
+            activeTool != null
+
+        penToolButton.isEnabled =
+            activeTool != InkTool.PEN
+
+        highlightToolButton.isEnabled =
+            activeTool != InkTool.HIGHLIGHTER
+
+        eraserToolButton.isEnabled =
+            activeTool != InkTool.ERASER
+
+        updateAnnotationHistoryButtons()
+    }
+
+    private fun createWorkspaceNote() {
+        val projectId = currentProjectId ?: return
+        val documentId = currentDocumentId
+
+        val selectedObjectId = workspaceView.selectedWorkspaceObjectId()
+
+        val selectionAnchor =
+            if (currentSelection != null &&
+                documentId != null &&
+                currentSelection!!.pageIndex in pageTexts.indices
+            ) {
+                SourceAnchorFactory.create(
+                    documentId = documentId,
+                    pageText = pageTexts[currentSelection!!.pageIndex],
+                    selection = currentSelection!!
+                )
+            } else {
+                null
+            }
+
+        val linkedExcerptId =
+            selectionAnchor?.let { workspaceView.findExcerptIdForSourceAnchor(it) }
+                ?: selectedObjectId?.takeIf {
+                    workspaceView.sourceAnchorForObject(it) != null &&
+                        workspaceView.getWorkspaceNote(it) == null
+                }
+
+        val sourceAnchor =
+            selectionAnchor
+                ?: linkedExcerptId?.let { workspaceView.sourceAnchorForObject(it) }
+
+        val editor = EditText(this).apply {
+            setSingleLine(false)
+            minLines = 6
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            hint = "Write a note…"
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (sourceAnchor != null || linkedExcerptId != null) "New linked note" else "New workspace note")
+            .setView(editor)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("ADD", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val text = editor.text.toString().trim()
+                if (text.isEmpty()) {
+                    editor.error = "Note text is required"
+                    return@setOnClickListener
+                }
+                val note = WorkspaceNote(
+                    objectId = WorkspaceObjectId.new(),
+                    projectId = projectId,
+                    text = text,
+                    sourceAnchor = sourceAnchor,
+                    linkedExcerptId = linkedExcerptId
+                )
+                workspaceView.addNote(projectId, note)
+                saveWorkspaceState()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun editWorkspaceNote(note: WorkspaceNote) {
+        val editor = EditText(this).apply {
+            setSingleLine(false)
+            minLines = 6
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            setText(note.text)
+            setSelection(text.length)
+        }
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Edit note")
+            .setView(editor)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("SAVE", null)
+
+        note.sourceAnchor?.let { anchor ->
+            builder.setNeutralButton("GO TO SOURCE", null)
+        }
+
+        val dialog = builder.create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val text = editor.text.toString().trim()
+                if (text.isEmpty()) {
+                    editor.error = "Note text is required"
+                    return@setOnClickListener
+                }
+                if (workspaceView.updateWorkspaceNoteText(note.objectId, text)) {
+                    saveWorkspaceState()
+                    dialog.dismiss()
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                note.sourceAnchor?.let { focusSourceAnchor(it) }
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun focusSourceAnchor(anchor: com.smartnotes.core.model.SourceAnchor) {
+        val documentId = currentDocumentId ?: return
+        if (anchor.documentId != documentId) return
+        val pageText = pageTexts.getOrNull(anchor.pageIndex) ?: return
+        if (anchor.range.endCharacter > pageText.text.length) return
+
+        documentViewport.focusSelection(
+            anchor.pageIndex,
+            anchor.range.startCharacter,
+            anchor.range.endCharacter
+        )
+    }
+
+    private fun createExcerptFromSelection() {
+        val selection =
+            currentSelection ?: return
+
+        val documentId =
+            currentDocumentId ?: return
+
+        val projectId =
+            currentProjectId ?: return
+
+        val pageText =
+            pageTexts.getOrNull(
+                selection.pageIndex
+            ) ?: return
+
+        try {
+            val sourceAnchor =
+                SourceAnchorFactory.create(
+                    documentId = documentId,
+                    pageText = pageText,
+                    selection = selection
+                )
+
+            val excerpt =
+                Excerpt(
+                    objectId =
+                        WorkspaceObjectId.new(),
+                    sourceAnchor =
+                        sourceAnchor,
+                    displayText =
+                        selection.selectedText
+                )
+
+            workspaceView.addExcerpt(
+                projectId = projectId,
+                excerpt = excerpt
+            )
+
+            saveWorkspaceState()
+
+            android.util.Log.i(
+                "DocumentWorkspace",
+                "EXCERPT_CREATED " +
+                    "objectId=${excerpt.objectId.value} " +
+                    "documentId=${documentId.value} " +
+                    "page=${sourceAnchor.pageIndex} " +
+                    "start=${sourceAnchor.range.startCharacter} " +
+                    "end=${sourceAnchor.range.endCharacter}"
+            )
+        } catch (
+            error: Throwable
+        ) {
+            android.util.Log.e(
+                "DocumentWorkspace",
+                "EXCERPT_CREATION_FAILED",
+                error
+            )
+
+              statusText.text =
+                  "Unable to create excerpt: " +
+                      (
+                          error.message
+                              ?: error.javaClass.simpleName
+                      )
+          }
+      }
+
+    private fun focusExcerptSource(
+        excerpt: Excerpt
+    ) {
+        val documentId =
+            currentDocumentId
+
+        if (
+            documentId == null ||
+            excerpt.sourceAnchor.documentId !=
+                documentId
+        ) {
+            return
+        }
+
+        val anchor =
+            excerpt.sourceAnchor
+
+        val pageText =
+            pageTexts.getOrNull(
+                anchor.pageIndex
+            )
+
+        if (pageText == null) {
+            return
+        }
+
+        if (
+            anchor.range.endCharacter >
+                pageText.text.length
+        ) {
+            return
+        }
+
+        val actualText =
+            pageText.text.substring(
+                anchor.range.startCharacter,
+                anchor.range.endCharacter
+            )
+
+        if (
+            actualText !=
+                anchor.selectedText
+        ) {
+            return
+        }
+
+        documentViewport.focusSelection(
+            pageIndex =
+                anchor.pageIndex,
+            startCharacter =
+                anchor.range.startCharacter,
+            endCharacter =
+                anchor.range.endCharacter
+        )
+
+        android.util.Log.i(
+            "DocumentWorkspace",
+            "EXCERPT_SOURCE_RESTORED " +
+                "documentId=${documentId.value} " +
+                "page=${anchor.pageIndex} " +
+                "start=${anchor.range.startCharacter} " +
+                "end=${anchor.range.endCharacter}"
+        )
+    }
+
+    private fun openPdfPicker() {
+        val intent =
+            Intent(
+                Intent.ACTION_OPEN_DOCUMENT
+            ).apply {
+                addCategory(
+                    Intent.CATEGORY_OPENABLE
+                )
+
+                type =
+                    "application/pdf"
+
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+
+                addFlags(
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+            }
+
+        startActivityForResult(
+            intent,
+            OPEN_DOCUMENT_REQUEST_CODE
+        )
+    }
+
+    @Deprecated(
+        "Use Activity Result APIs when the project migrates."
+    )
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(
+            requestCode,
+            resultCode,
+            data
+        )
+
+        if (
+            requestCode !=
+                OPEN_DOCUMENT_REQUEST_CODE ||
+            resultCode != RESULT_OK
+        ) {
+            return
+        }
+
+        val uri =
+            data?.data ?: return
+
+        try {
+            val takeFlags =
+                data.flags and
+                    (
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        )
+
+            if (takeFlags != 0) {
+                contentResolver
+                    .takePersistableUriPermission(
+                        uri,
+                        takeFlags and
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+            }
+        } catch (
+            _: SecurityException
+        ) {
+        }
+
+        loadPdf(uri)
+    }
+
+    private fun loadPdf(
+        uri: Uri,
+        restoreState: PersistedWorkspaceState? = null
+    ) {
+        openButton.isEnabled =
+            false
+
+        addExcerptButton.isEnabled =
+            false
+
+        progressBar.visibility =
+            ProgressBar.VISIBLE
+
+        statusText.text =
+            "Opening PDF…"
+
+        currentSelection =
+            null
+
+        if (restoreState == null) {
+            workspacePersistence.clear()
+        }
+
+        currentSourceUri =
+            uri.toString()
+
+        currentDisplayName =
+            restoreState?.displayName
+                ?: resolveDisplayName(uri)
+
+        currentProjectId =
+            restoreState?.projectId
+                ?: ProjectId.new()
+
+        currentDocumentId =
+            restoreState?.documentId
+                ?: DocumentId.new()
+
+        addNoteButton.isEnabled = currentProjectId != null
+
+        workspaceView.clearObjects()
+        workspaceView.resetCamera()
+
+        workspaceConnections.clear()
+        connectionOverlay.setConnections(
+            emptyList()
+        )
+
+        documentViewport.clearPages()
+
+        clearRenderedBitmaps()
+
+        activityScope.launch {
+            var openedHandle:
+                DocumentHandle? = null
+
+            try {
+                documentHandle?.let {
+                    previousHandle ->
+                    withContext(
+                        Dispatchers.IO
+                    ) {
+                        documentEngine.close(
+                            previousHandle
+                        )
+                    }
+                }
+
+                documentHandle =
+                    null
+
+                val result =
+                    withContext(
+                        Dispatchers.IO
+                    ) {
+                        val handle =
+                            documentEngine.open(
+                                DocumentSource(
+                                    uri =
+                                        uri.toString(),
+                                    displayName =
+                                        resolveDisplayName(
+                                            uri
+                                        )
+                                )
+                            )
+
+                        openedHandle =
+                            handle
+
+                        val pageCount =
+                            documentEngine.pageCount(
+                                handle
+                            )
+
+                        require(
+                            pageCount > 0
+                        ) {
+                            "The selected PDF contains no pages."
+                        }
+
+                        handle to pageCount
+                    }
+
+                documentHandle =
+                    result.first
+
+                openedHandle =
+                    null
+
+                val handle =
+                    result.first
+
+                val pageCount =
+                    result.second
+
+                val pages =
+                    ArrayList<DocumentViewport.Page>()
+
+                for (
+                    pageIndex in
+                    0 until pageCount
+                ) {
+                    statusText.text =
+                        "Loading page ${
+                            pageIndex + 1
+                        } of $pageCount…"
+
+                    val pageData =
+                        withContext(
+                            Dispatchers.IO
+                        ) {
+                            val renderedPage =
+                                documentEngine.render(
+                                    handle,
+                                    pageIndex,
+                                    RenderViewport(
+                                        widthPixels =
+                                            RENDER_WIDTH_PIXELS,
+                                        heightPixels =
+                                            RENDER_HEIGHT_PIXELS,
+                                        scale = 1.0f
+                                    )
+                                )
+
+                            val pageText =
+                                documentEngine.extractText(
+                                    handle,
+                                    pageIndex
+                                )
+
+                            renderedPage to
+                                pageText
+                        }
+
+                    displayedBitmaps +=
+                        pageData.first.bitmap
+
+                    pageTexts +=
+                        pageData.second
+
+                    pages +=
+                        DocumentViewport.Page(
+                            widthPixels =
+                                pageData.first.widthPixels,
+                            heightPixels =
+                                pageData.first.heightPixels,
+                            text =
+                                pageData.second,
+                            bitmap =
+                                pageData.first.bitmap
+                        )
+
+                    android.util.Log.i(
+                        "DocumentWorkspace",
+                        "PAGE_READY " +
+                            "page=$pageIndex " +
+                            "textLength=${
+                                pageData.second.text.length
+                            } " +
+                            "characters=${
+                                pageData.second.characters.size
+                            }"
+                    )
+                }
+
+                documentViewport.setPages(
+                    pages
+                )
+
+                if (restoreState != null) {
+                    workspaceView.restorePersistenceState(
+                        objects =
+                            restoreState.objects,
+                        cameraX =
+                            restoreState.cameraX,
+                        cameraY =
+                            restoreState.cameraY,
+                        zoom =
+                            restoreState.zoom
+                    )
+
+                    workspaceConnections.clear()
+
+                    restoreState.connections.forEach { persisted ->
+                        workspaceConnections +=
+                            WorkspaceConnection(
+                                id =
+                                    persisted.id,
+                                projectId =
+                                    persisted.projectId,
+                                fromObjectId =
+                                    persisted.fromObjectId,
+                                target =
+                                    persisted.target,
+                                type =
+                                    persisted.type
+                            )
+                    }
+
+                    connectionOverlay.setConnections(
+                        workspaceConnections
+                    )
+
+                    val restoredStrokes =
+                        restoreState.strokes.map { persisted ->
+                            Stroke(
+                                id = persisted.id,
+                                points = persisted.points,
+                                tool = persisted.tool,
+                                width = persisted.width,
+                                opacity = persisted.opacity,
+                                colorArgb = persisted.colorArgb,
+                                coordinateSpace =
+                                    persisted.coordinateSpace
+                            )
+                        }
+
+                    workspaceView.setStrokes(
+                        restoredStrokes
+                    )
+
+                    val restoredDocumentStrokes =
+                        restoreState.documentStrokes.mapNotNull { persisted ->
+                            if (
+                                persisted.pageIndex !in
+                                    pageTexts.indices
+                            ) {
+                                android.util.Log.w(
+                                    "DocumentWorkspace",
+                                    "DOCUMENT_STROKE_REJECTED " +
+                                        "invalidPage=${persisted.pageIndex}"
+                                )
+                                null
+                            } else {
+                                DocumentViewport.DocumentStroke(
+                                    pageIndex =
+                                        persisted.pageIndex,
+                                    stroke =
+                                        Stroke(
+                                            id = persisted.id,
+                                            points = persisted.points,
+                                            tool = persisted.tool,
+                                            width = persisted.width,
+                                            opacity = persisted.opacity,
+                                            colorArgb =
+                                                persisted.colorArgb,
+                                            coordinateSpace =
+                                                persisted.coordinateSpace
+                                        )
+                                )
+                            }
+                        }
+
+                    documentViewport.setDocumentStrokes(
+                        restoredDocumentStrokes
+                    )
+
+                    android.util.Log.i(
+                        "DocumentWorkspace",
+                        "PERSISTED_WORKSPACE_RESTORED " +
+                            "objects=${restoreState.objects.size} " +
+                            "strokes=${restoredStrokes.size} " +
+                            "documentId=${restoreState.documentId.value}"
+                    )
+                }
+
+                saveWorkspaceState()
+
+                statusText.text =
+                    "Page 1 of $pageCount • " +
+                        "${
+                            pageTexts.sumOf {
+                                it.text.length
+                            }
+                        } text chars"
+
+                android.util.Log.i(
+                    "DocumentWorkspace",
+                    "PDF_LOAD_SUCCESS pages=$pageCount " +
+                        "documentId=${currentDocumentId?.value}"
+                )
+            } catch (
+                cancelled: CancellationException
+            ) {
+                android.util.Log.i(
+                    "DocumentWorkspace",
+                    "PDF_LOAD_CANCELLED"
+                )
+
+                throw cancelled
+            } catch (
+                error: Throwable
+            ) {
+                android.util.Log.e(
+                    "DocumentWorkspace",
+                    "PDF_LOAD_FAILURE " +
+                        "${error.javaClass.simpleName}: " +
+                        "${error.message}",
+                    error
+                )
+
+                openedHandle?.let {
+                    handle ->
+                    try {
+                        withContext(
+                            Dispatchers.IO
+                        ) {
+                            documentEngine.close(
+                                handle
+                            )
+                        }
+                    } catch (
+                        closeError: Throwable
+                    ) {
+                        android.util.Log.e(
+                            "DocumentWorkspace",
+                            "PDF_CLOSE_AFTER_FAILURE_FAILED",
+                            closeError
+                        )
+                    }
+                }
+
+                openedHandle =
+                    null
+
+                documentHandle =
+                    null
+
+                currentProjectId =
+                    null
+
+                currentDocumentId =
+                    null
+
+                currentSelection =
+                    null
+
+                currentSourceUri =
+                    null
+
+                currentDisplayName =
+                    null
+
+                workspacePersistence.clear()
+
+                documentViewport.clearPages()
+                workspaceView.clearObjects()
+
+                clearRenderedBitmaps()
+
+                statusText.text =
+                    "Unable to open PDF: " +
+                        (
+                            error.message
+                                ?: error.javaClass.simpleName
+                            )
+
+                openButton.isEnabled =
+                    true
+
+                android.util.Log.i(
+                    "DocumentWorkspace",
+                    "PDF_LOAD_FINISHED"
+                )
+            }
+        }
+    }
+
+    private fun clearRenderedBitmaps() {
+        displayedBitmaps.forEach {
+            bitmap ->
+            if (
+                !bitmap.isRecycled
+            ) {
+                bitmap.recycle()
+            }
+        }
+
+        displayedBitmaps.clear()
+        pageTexts.clear()
+    }
+
+    private fun resolveDisplayName(
+        uri: Uri
+    ): String {
+        val projection =
+            arrayOf(
+                android.provider.OpenableColumns
+                    .DISPLAY_NAME
+            )
+
+        contentResolver.query(
+            uri,
+            projection,
+            null,
+            null,
+            null
+        )?.use {
+            cursor ->
+            if (
+                cursor.moveToFirst()
+            ) {
+                val index =
+                    cursor.getColumnIndex(
+                        android.provider.OpenableColumns
+                            .DISPLAY_NAME
+                    )
+
+                if (index >= 0) {
+                    val name =
+                        cursor.getString(
+                            index
+                        )
+
+                    if (
+                        !name.isNullOrBlank()
+                    ) {
+                        return name
+                    }
+                }
+            }
+        }
+
+        return uri.lastPathSegment
+            ?.substringAfterLast('/')
+            ?.ifBlank {
+                null
+            }
+            ?: "PDF document"
+    }
+
+    private fun saveWorkspaceState() {
+        val projectId =
+            currentProjectId ?: return
+
+        val documentId =
+            currentDocumentId ?: return
+
+        val sourceUri =
+            currentSourceUri ?: return
+
+        val displayName =
+            currentDisplayName ?: return
+
+        val camera =
+            workspaceView.exportCameraState()
+
+        val state =
+            PersistedWorkspaceState(
+                projectId =
+                    projectId,
+                documentId =
+                    documentId,
+                sourceUri =
+                    sourceUri,
+                displayName =
+                    displayName,
+                cameraX =
+                    camera.first,
+                cameraY =
+                    camera.second,
+                zoom =
+                    camera.third,
+                objects =
+                    workspaceView.exportPersistenceState(),
+                connections =
+                    workspaceConnections.map { connection ->
+                        PersistedWorkspaceConnection(
+                            id = connection.id,
+                            projectId = connection.projectId,
+                            fromObjectId = connection.fromObjectId,
+                            target = connection.target,
+                            type = connection.type
+                        )
+                    },
+                strokes =
+                    workspaceView.getStrokes().map { stroke ->
+                        PersistedWorkspaceStroke(
+                            id = stroke.id,
+                            points = stroke.points,
+                            tool = stroke.tool,
+                            width = stroke.width,
+                            opacity = stroke.opacity,
+                            colorArgb = stroke.colorArgb,
+                            coordinateSpace =
+                                stroke.coordinateSpace
+                        )
+                    },
+                documentStrokes =
+                    documentViewport.getDocumentStrokes()
+                        .map { documentStroke ->
+                            val stroke =
+                                documentStroke.stroke
+
+                            PersistedDocumentStroke(
+                                pageIndex =
+                                    documentStroke.pageIndex,
+                                id = stroke.id,
+                                points = stroke.points,
+                                tool = stroke.tool,
+                                width = stroke.width,
+                                opacity = stroke.opacity,
+                                colorArgb =
+                                    stroke.colorArgb,
+                                coordinateSpace =
+                                    stroke.coordinateSpace
+                            )
+                        }
+            )
+
+        workspacePersistence.save(
+            state
+        )
+
+        android.util.Log.i(
+            "DocumentWorkspace",
+            "WORKSPACE_STATE_SAVED " +
+                "objects=${state.objects.size} " +
+                "connections=${state.connections.size} " +
+                "strokes=${state.strokes.size} " +
+                "documentStrokes=${state.documentStrokes.size} " +
+                "documentId=${documentId.value}"
+        )
+    }
+
+    private fun dp(
+        value: Int
+    ): Int {
+        return (
+            value *
+                resources.displayMetrics.density
+            ).toInt()
+    }
+
+    override fun onSaveInstanceState(
+        outState: Bundle
+    ) {
+        saveWorkspaceState()
+
+        super.onSaveInstanceState(
+            outState
+        )
+    }
+
+    override fun onDestroy() {
+        saveWorkspaceState()
+
+        documentViewport.clearPages()
+
+        workspaceView.clearObjects()
+
+        clearRenderedBitmaps()
+
+        val handle =
+            documentHandle
+
+        documentHandle =
+            null
+
+        if (handle != null) {
+            activityScope.launch(
+                Dispatchers.IO
+            ) {
+                try {
+                    documentEngine.close(
+                        handle
+                    )
+                } catch (
+                    error: Throwable
+                ) {
+                    android.util.Log.e(
+                        "DocumentWorkspace",
+                        "PDF_CLOSE_ON_DESTROY_FAILED",
+                        error
+                    )
+                }
+            }
+        }
+
+        activityScope.cancel()
+
+        super.onDestroy()
+    }
+}

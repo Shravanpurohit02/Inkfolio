@@ -4,25 +4,56 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
 import android.graphics.RectF
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import com.smartnotes.core.model.AnnotationSpace
+import com.smartnotes.core.model.InkTool
 import com.smartnotes.core.model.PageText
+import com.smartnotes.core.model.SourceAnchor
+import com.smartnotes.core.model.Stroke
+import com.smartnotes.core.model.StrokeId
+import com.smartnotes.core.model.StrokePoint
 import com.smartnotes.document.selection.SelectionEngine
 import com.smartnotes.document.selection.SelectionResult
 import kotlin.math.max
 import kotlin.math.min
+import com.smartnotes.core.model.DocumentId
+import com.smartnotes.core.model.TextRange
+import com.smartnotes.core.model.TextRect
 
 class DocumentViewport(
     context: Context
 ) : View(context) {
 
     data class Page(
-        val bitmap: Bitmap,
-        val text: PageText
-    )
+        val widthPixels: Int,
+        val heightPixels: Int,
+        val text: PageText,
+        var bitmap: Bitmap? = null
+    ) {
+        init {
+            require(widthPixels > 0)
+            require(heightPixels > 0)
+        }
+    }
+
+    data class DocumentStroke(
+        val pageIndex: Int,
+        val stroke: Stroke
+    ) {
+        init {
+            require(pageIndex >= 0)
+            require(
+                stroke.coordinateSpace ==
+                    AnnotationSpace.DOCUMENT
+            )
+        }
+    }
 
     interface Listener {
         fun onSelectionChanged(
@@ -30,6 +61,10 @@ class DocumentViewport(
         )
 
         fun onSelectionCleared()
+
+        fun onAnnotationsChanged() {}
+
+        fun onViewportChanged() {}
     }
 
     companion object {
@@ -41,6 +76,14 @@ class DocumentViewport(
         private const val PAGE_GAP_DP = 12
 
         private const val SELECTION_ALPHA = 72
+        private const val PEN_WIDTH = 2.5f
+        private const val HIGHLIGHTER_WIDTH = 18f
+        private const val PEN_OPACITY = 1f
+        private const val HIGHLIGHTER_OPACITY = 0.32f
+        private const val PEN_COLOR = 0xFF202020.toInt()
+        private const val HIGHLIGHTER_COLOR = 0xFFFFD54F.toInt()
+        private const val ERASER_RADIUS = 18f
+        private const val ERASER_HIT_PADDING = 8f
     }
 
     private val bitmapPaint =
@@ -106,6 +149,21 @@ class DocumentViewport(
 
     private var lastTouchX = 0f
     private var lastTouchY = 0f
+
+    private var activeInkTool: InkTool? = null
+    private val strokes = ArrayList<Stroke>()
+    private var activeStroke: Stroke? = null
+    private var activeStrokePage = -1
+
+    private val annotationUndoStack =
+        ArrayDeque<List<Stroke>>()
+
+    private val annotationRedoStack =
+        ArrayDeque<List<Stroke>>()
+
+    private var annotationGestureBefore: List<Stroke>? = null
+
+    private var selectedAnnotationId: StrokeId? = null
 
     private val scaleDetector =
         ScaleGestureDetector(
@@ -175,6 +233,8 @@ class DocumentViewport(
                             focusY
 
                     clampScroll()
+
+                    listener?.onViewportChanged()
 
                     invalidate()
 
@@ -261,6 +321,8 @@ class DocumentViewport(
 
                     clampScroll()
 
+                    listener?.onViewportChanged()
+
                     invalidate()
 
                     return true
@@ -286,9 +348,237 @@ class DocumentViewport(
         this.listener = listener
     }
 
+    fun isPointInsideCurrentSelection(
+        viewX: Float,
+        viewY: Float
+    ): Boolean {
+        if (
+            selectionPage < 0 ||
+            selectionStart < 0 ||
+            selectionEnd < 0
+        ) {
+            return false
+        }
+
+        val hit =
+            findCharacter(
+                viewX,
+                viewY
+            ) ?: return false
+
+        if (hit.first != selectionPage) {
+            return false
+        }
+
+        val start =
+            minOf(
+                selectionStart,
+                selectionEnd
+            )
+
+        val end =
+            maxOf(
+                selectionStart,
+                selectionEnd
+            )
+
+        return hit.second in start..end
+    }
+
+    fun sourceAnchorCenterInView(
+        anchor: SourceAnchor
+    ): PointF? {
+        if (
+            anchor.pageIndex !in pages.indices ||
+            anchor.rectangles.isEmpty()
+        ) {
+            return null
+        }
+
+        val page = pages[anchor.pageIndex]
+
+        val pageRect =
+            pageRects.getOrNull(anchor.pageIndex)
+                ?: return null
+
+        if (
+            page.widthPixels <= 0 ||
+            page.heightPixels <= 0
+        ) {
+            return null
+        }
+
+        val left =
+            anchor.rectangles.minOfOrNull { it.left }
+                ?: return null
+
+        val top =
+            anchor.rectangles.minOfOrNull { it.top }
+                ?: return null
+
+        val right =
+            anchor.rectangles.maxOfOrNull { it.right }
+                ?: return null
+
+        val bottom =
+            anchor.rectangles.maxOfOrNull { it.bottom }
+                ?: return null
+
+        val bitmapTop =
+            pageRect.top +
+                dp(PAGE_LABEL_HEIGHT_DP)
+
+        val bitmapHeight =
+            pageRect.height() -
+                dp(PAGE_LABEL_HEIGHT_DP)
+
+        val scaleX =
+            pageRect.width() /
+                page.widthPixels.toFloat()
+
+        val scaleY =
+            bitmapHeight /
+                page.heightPixels.toFloat()
+
+        val centerBitmapX =
+            ((left + right) / 2.0).toFloat()
+
+        val centerBitmapY =
+            ((top + bottom) / 2.0).toFloat()
+
+        val contentX =
+            pageRect.left +
+                centerBitmapX * scaleX
+
+        val contentY =
+            bitmapTop +
+                centerBitmapY * scaleY
+
+        return PointF(
+            contentX * zoom -
+                scrollXPosition,
+            contentY * zoom -
+                scrollYPosition
+        )
+    }
+
+    fun sourceAnchorAt(
+        documentId: DocumentId,
+        viewX: Float,
+        viewY: Float
+    ): SourceAnchor? {
+        val location =
+            findCharacter(
+                viewX,
+                viewY
+            ) ?: return null
+
+        val pageIndex =
+            location.first
+
+        val characterIndex =
+            location.second
+
+        val page =
+            pages.getOrNull(
+                pageIndex
+            ) ?: return null
+
+        val character =
+            page.text.characters.firstOrNull {
+                it.characterIndex == characterIndex
+            } ?: return null
+
+        val selectedText =
+            page.text.text.substring(
+                characterIndex,
+                characterIndex + 1
+            )
+
+        if (selectedText.isEmpty()) {
+            return null
+        }
+
+        val contextWindow =
+            80
+
+        val contextBeforeStart =
+            maxOf(
+                0,
+                characterIndex - contextWindow
+            )
+
+        val contextAfterEnd =
+            minOf(
+                page.text.text.length,
+                characterIndex + 1 + contextWindow
+            )
+
+        val contextBefore =
+            page.text.text.substring(
+                contextBeforeStart,
+                characterIndex
+            )
+
+        val contextAfter =
+            page.text.text.substring(
+                characterIndex + 1,
+                contextAfterEnd
+            )
+
+        val digest =
+            java.security.MessageDigest.getInstance(
+                "SHA-256"
+            )
+
+        val fingerprint =
+            digest
+                .digest(
+                    selectedText.toByteArray(
+                        Charsets.UTF_8
+                    )
+                )
+                .joinToString("") {
+                    "%02x".format(it)
+                }
+
+        return SourceAnchor(
+            documentId = documentId,
+            pageIndex = pageIndex,
+            range =
+                TextRange(
+                    startCharacter =
+                        characterIndex,
+                    endCharacter =
+                        characterIndex + 1
+                ),
+            selectedText = selectedText,
+            rectangles =
+                listOf(
+                    TextRect(
+                        left = character.rect.left,
+                        top = character.rect.top,
+                        right = character.rect.right,
+                        bottom = character.rect.bottom
+                    )
+                ),
+            contextBefore = contextBefore,
+            contextAfter = contextAfter,
+            textFingerprint = fingerprint
+        )
+    }
+
     fun setPages(
         newPages: List<Page>
     ) {
+        pages.forEach { page ->
+            page.bitmap?.let { bitmap ->
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
+            }
+        }
+
         pages.clear()
         pages.addAll(newPages)
 
@@ -309,6 +599,15 @@ class DocumentViewport(
     }
 
     fun clearPages() {
+        pages.forEach { page ->
+            page.bitmap?.let { bitmap ->
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
+            }
+            page.bitmap = null
+        }
+
         pages.clear()
         pageRects.clear()
 
@@ -342,6 +641,54 @@ class DocumentViewport(
 
         rebuildPageRects()
         clampScroll()
+    }
+
+    fun setPageBitmap(
+        pageIndex: Int,
+        bitmap: Bitmap
+    ) {
+        require(pageIndex in pages.indices) {
+            "Page index is outside the loaded document."
+        }
+
+        require(!bitmap.isRecycled) {
+            "Cannot attach a recycled bitmap."
+        }
+
+        val previousBitmap = pages[pageIndex].bitmap
+
+        if (
+            previousBitmap !== bitmap &&
+            previousBitmap != null &&
+            !previousBitmap.isRecycled
+        ) {
+            previousBitmap.recycle()
+        }
+
+        pages[pageIndex].bitmap = bitmap
+
+        invalidate()
+    }
+
+    fun clearPageBitmap(
+        pageIndex: Int
+    ) {
+        if (pageIndex !in pages.indices) {
+            return
+        }
+
+        val bitmap = pages[pageIndex].bitmap
+
+        if (
+            bitmap != null &&
+            !bitmap.isRecycled
+        ) {
+            bitmap.recycle()
+        }
+
+        pages[pageIndex].bitmap = null
+
+        invalidate()
     }
 
     override fun onDraw(
@@ -386,12 +733,24 @@ class DocumentViewport(
                     rect.bottom
                 )
 
-            canvas.drawBitmap(
-                page.bitmap,
-                null,
-                bitmapRect,
-                bitmapPaint
-            )
+            page.bitmap?.let { bitmap ->
+                if (!bitmap.isRecycled) {
+                    canvas.drawBitmap(
+                        bitmap,
+                        null,
+                        bitmapRect,
+                        bitmapPaint
+                    )
+                }
+            }
+
+            if (selectionPage == index) {
+                drawTextSelection(
+                    canvas,
+                    page,
+                    bitmapRect
+                )
+            }
 
             canvas.drawText(
                 "Page ${index + 1} of ${pages.size}",
@@ -405,115 +764,96 @@ class DocumentViewport(
             )
         }
 
-        drawSelection(
+        drawStrokes(
             canvas
         )
 
         canvas.restore()
-    }
+}
 
-    private fun drawSelection(
-        canvas: Canvas
+    private fun drawTextSelection(
+        canvas: Canvas,
+        page: Page,
+        bitmapRect: RectF
     ) {
-        if (
-            selectionPage < 0 ||
-            selectionPage >= pages.size ||
-            selectionStart < 0 ||
-            selectionEnd < 0
-        ) {
+        if (page.widthPixels <= 0 || page.heightPixels <= 0) {
             return
         }
 
-        val page =
-            pages[selectionPage]
-
-        val pageRect =
-            pageRects[selectionPage]
-
         val start =
-            min(
+            minOf(
                 selectionStart,
                 selectionEnd
             )
 
         val end =
-            max(
+            maxOf(
                 selectionStart,
                 selectionEnd
             )
 
-        val bitmapRect =
-            RectF(
-                pageRect.left,
-                pageRect.top +
-                    dp(
-                        PAGE_LABEL_HEIGHT_DP
-                    ),
-                pageRect.right,
-                pageRect.bottom
-            )
+        if (start == end) {
+            return
+        }
 
         val scaleX =
             bitmapRect.width() /
-                page.bitmap.width.toFloat()
+                page.widthPixels.toFloat()
 
         val scaleY =
             bitmapRect.height() /
-                page.bitmap.height.toFloat()
+                page.heightPixels.toFloat()
 
-        page.text.characters
-            .filter {
-                it.characterIndex in start..end
+        page.text.characters.forEach { character ->
+            if (
+                character.characterIndex < start ||
+                character.characterIndex >= end
+            ) {
+                return@forEach
             }
-            .forEach { character ->
 
-                val source =
-                    character.rect
+            val rect =
+                character.rect
 
-                /*
-                 * Use the actual character geometry.
-                 * No artificial line-height expansion.
-                 * Bitmap and highlight share the same transform.
-                 */
-                val left =
-                    bitmapRect.left +
-                        source.left.toFloat() *
-                        scaleX
+            val left =
+                bitmapRect.left +
+                    rect.left.toFloat() * scaleX
 
-                val top =
-                    bitmapRect.top +
-                        source.top.toFloat() *
-                        scaleY
+            val top =
+                bitmapRect.top +
+                    rect.top.toFloat() * scaleY
 
-                val right =
-                    bitmapRect.left +
-                        source.right.toFloat() *
-                        scaleX
+            val right =
+                bitmapRect.left +
+                    rect.right.toFloat() * scaleX
 
-                val bottom =
-                    bitmapRect.top +
-                        source.bottom.toFloat() *
-                        scaleY
+            val bottom =
+                bitmapRect.top +
+                    rect.bottom.toFloat() * scaleY
 
+            if (
+                right > left &&
+                bottom > top
+            ) {
                 canvas.drawRect(
                     left,
                     top,
-                    max(
-                        right,
-                        left + 1f
-                    ),
-                    max(
-                        bottom,
-                        top + 1f
-                    ),
+                    right,
+                    bottom,
                     selectionPaint
                 )
             }
+        }
     }
+
 
     override fun onTouchEvent(
         event: MotionEvent
     ): Boolean {
+
+        if (activeInkTool != null) {
+            return handleAnnotationTouch(event)
+        }
 
         scaleDetector.onTouchEvent(event)
         gestureDetector.onTouchEvent(event)
@@ -619,6 +959,784 @@ class DocumentViewport(
         return true
     }
 
+    fun setInkTool(tool: InkTool?) {
+        if (activeStroke != null) {
+            activeStroke = null
+            activeStrokePage = -1
+            invalidate()
+        }
+
+        activeInkTool = tool
+        selecting = false
+        scaleInProgress = false
+        parent.requestDisallowInterceptTouchEvent(false)
+        invalidate()
+    }
+
+    fun getInkTool(): InkTool? = activeInkTool
+
+    fun setStrokes(newStrokes: List<Stroke>) {
+        require(newStrokes.all { it.coordinateSpace == AnnotationSpace.DOCUMENT }) {
+            "DocumentViewport accepts only document-space strokes"
+        }
+
+        strokes.clear()
+        strokes.addAll(newStrokes)
+        activeStroke = null
+        activeStrokePage = -1
+        selectedAnnotationId = null
+        clearAnnotationHistory()
+        invalidate()
+    }
+
+    fun getStrokes(): List<Stroke> = strokes.toList()
+
+    fun getSelectedAnnotationId(): StrokeId? =
+        selectedAnnotationId
+
+    fun selectAnnotationAt(
+        viewX: Float,
+        viewY: Float
+    ): Boolean {
+        val documentX =
+            viewToDocumentX(viewX)
+
+        val documentY =
+            viewToDocumentY(viewY)
+
+        val hit =
+            findStrokeAt(
+                documentX,
+                documentY
+            )
+
+        selectedAnnotationId =
+            hit?.id
+
+        invalidate()
+        return hit != null
+    }
+
+    fun clearAnnotationSelection() {
+        if (selectedAnnotationId == null) {
+            return
+        }
+
+        selectedAnnotationId = null
+        invalidate()
+    }
+
+    fun deleteSelectedAnnotation(): Boolean {
+        val selectedId =
+            selectedAnnotationId
+                ?: return false
+
+        val index =
+            strokes.indexOfFirst {
+                it.id == selectedId
+            }
+
+        if (index < 0) {
+            selectedAnnotationId = null
+            invalidate()
+            return false
+        }
+
+        recordAnnotationHistory()
+
+        strokes.removeAt(index)
+        selectedAnnotationId = null
+
+        listener?.onAnnotationsChanged()
+        invalidate()
+
+        return true
+    }
+
+    fun canUndoAnnotations(): Boolean =
+        annotationUndoStack.isNotEmpty()
+
+    fun canRedoAnnotations(): Boolean =
+        annotationRedoStack.isNotEmpty()
+
+    fun undoAnnotations(): Boolean {
+        val previous =
+            annotationUndoStack.removeLastOrNull()
+                ?: return false
+
+        annotationRedoStack.addLast(strokes.toList())
+
+        strokes.clear()
+        strokes.addAll(previous)
+
+        activeStroke = null
+        activeStrokePage = -1
+        annotationGestureBefore = null
+
+        listener?.onAnnotationsChanged()
+        invalidate()
+        return true
+    }
+
+    fun redoAnnotations(): Boolean {
+        val next =
+            annotationRedoStack.removeLastOrNull()
+                ?: return false
+
+        annotationUndoStack.addLast(strokes.toList())
+
+        strokes.clear()
+        strokes.addAll(next)
+
+        activeStroke = null
+        activeStrokePage = -1
+        annotationGestureBefore = null
+
+        listener?.onAnnotationsChanged()
+        invalidate()
+        return true
+    }
+
+    fun clearAnnotationHistory() {
+        annotationUndoStack.clear()
+        annotationRedoStack.clear()
+        annotationGestureBefore = null
+    }
+
+    private fun recordAnnotationHistory() {
+        annotationUndoStack.addLast(strokes.toList())
+        annotationRedoStack.clear()
+    }
+
+    fun getDocumentStrokes(): List<DocumentStroke> {
+        return strokes.mapNotNull { stroke ->
+            val pageIndex =
+                findStrokePageIndex(stroke)
+
+            if (pageIndex < 0) {
+                null
+            } else {
+                DocumentStroke(
+                    pageIndex = pageIndex,
+                    stroke = stroke
+                )
+            }
+        }
+    }
+
+    fun setDocumentStrokes(
+        newStrokes: List<DocumentStroke>
+    ) {
+        require(
+            newStrokes.all {
+                it.pageIndex in pages.indices &&
+                    it.stroke.coordinateSpace ==
+                        AnnotationSpace.DOCUMENT
+            }
+        ) {
+            "Document stroke page index or coordinate space is invalid"
+        }
+
+        strokes.clear()
+        strokes.addAll(
+            newStrokes.map { it.stroke }
+        )
+
+        activeStroke = null
+        activeStrokePage = -1
+        selectedAnnotationId = null
+        clearAnnotationHistory()
+        invalidate()
+    }
+
+    fun clearStrokes() {
+        if (strokes.isEmpty()) return
+
+        recordAnnotationHistory()
+
+        strokes.clear()
+        activeStroke = null
+        activeStrokePage = -1
+
+        listener?.onAnnotationsChanged()
+        invalidate()
+    }
+
+    private fun handleAnnotationTouch(
+        event: MotionEvent
+    ): Boolean {
+        val tool = activeInkTool ?: return false
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                selecting = false
+                scaleInProgress = false
+                parent.requestDisallowInterceptTouchEvent(true)
+
+                val documentX = viewToDocumentX(event.x)
+                val documentY = viewToDocumentY(event.y)
+                val pageIndex = findAnnotationPage(
+                    documentX,
+                    documentY
+                )
+
+                if (tool == InkTool.ERASER) {
+                    annotationGestureBefore =
+                        strokes.toList()
+
+                    eraseAt(
+                        documentX,
+                        documentY
+                    )
+
+                    return true
+                }
+
+                if (pageIndex < 0) {
+                    activeStroke = null
+                    activeStrokePage = -1
+                    return true
+                }
+
+                val stroke = Stroke(
+                    id = StrokeId.new(),
+                    points = listOf(
+                        StrokePoint(
+                            x = documentX,
+                            y = documentY,
+                            pressure = event.pressure.coerceIn(0f, 1f),
+                            timestampNanos = event.eventTime * 1_000_000L
+                        )
+                    ),
+                    tool = tool,
+                    width = widthForTool(tool),
+                    opacity = opacityForTool(tool),
+                    colorArgb = colorForTool(tool),
+                    coordinateSpace = AnnotationSpace.DOCUMENT
+                )
+
+                activeStroke = stroke
+                activeStrokePage = pageIndex
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount > 1) {
+                    activeStroke = null
+                    activeStrokePage = -1
+                    return true
+                }
+
+                if (tool == InkTool.ERASER) {
+                    eraseAt(
+                        viewToDocumentX(event.x),
+                        viewToDocumentY(event.y)
+                    )
+                    return true
+                }
+
+                val current =
+                    activeStroke ?: return true
+
+                val points =
+                    ArrayList<StrokePoint>(
+                        current.points.size +
+                            event.historySize +
+                            1
+                    )
+
+                points.addAll(
+                    current.points
+                )
+
+                for (
+                    historyIndex
+                    in 0 until event.historySize
+                ) {
+                    points.add(
+                        StrokePoint(
+                            x =
+                                viewToDocumentX(
+                                    event.getHistoricalX(
+                                        0,
+                                        historyIndex
+                                    )
+                                ),
+                            y =
+                                viewToDocumentY(
+                                    event.getHistoricalY(
+                                        0,
+                                        historyIndex
+                                    )
+                                ),
+                            pressure =
+                                event.getHistoricalPressure(
+                                    0,
+                                    historyIndex
+                                ).coerceIn(
+                                    0f,
+                                    1f
+                                ),
+                            timestampNanos =
+                                event.getHistoricalEventTime(
+                                    historyIndex
+                                ) *
+                                    1_000_000L
+                        )
+                    )
+                }
+
+                points.add(
+                    StrokePoint(
+                        x =
+                            viewToDocumentX(
+                                event.x
+                            ),
+                        y =
+                            viewToDocumentY(
+                                event.y
+                            ),
+                        pressure =
+                            event.pressure.coerceIn(
+                                0f,
+                                1f
+                            ),
+                        timestampNanos =
+                            event.eventTime *
+                                1_000_000L
+                    )
+                )
+
+                activeStroke =
+                    current.copy(
+                        points = points
+                    )
+
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                if (tool == InkTool.ERASER) {
+                    val before =
+                        annotationGestureBefore
+
+                    annotationGestureBefore = null
+
+                    if (
+                        before != null &&
+                        before != strokes.toList()
+                    ) {
+                        annotationUndoStack.addLast(before)
+                        annotationRedoStack.clear()
+                    }
+
+                    parent.requestDisallowInterceptTouchEvent(false)
+                    invalidate()
+                    return true
+                }
+
+                val completed = activeStroke
+                activeStroke = null
+                activeStrokePage = -1
+
+                if (completed != null && completed.points.isNotEmpty()) {
+                    recordAnnotationHistory()
+
+                    strokes.add(completed)
+
+                    listener?.onAnnotationsChanged()
+                }
+
+                parent.requestDisallowInterceptTouchEvent(false)
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                activeStroke = null
+                activeStrokePage = -1
+                annotationGestureBefore = null
+                parent.requestDisallowInterceptTouchEvent(false)
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_POINTER_UP -> {
+                activeStroke = null
+                activeStrokePage = -1
+                return true
+            }
+        }
+
+        return true
+    }
+
+    private fun drawStrokes(canvas: Canvas) {
+        if (strokes.isEmpty() && activeStroke == null) return
+
+        strokes.forEach { stroke ->
+            drawStroke(canvas, stroke)
+
+            if (stroke.id == selectedAnnotationId) {
+                drawSelectedStroke(
+                    canvas,
+                    stroke
+                )
+            }
+        }
+
+        activeStroke?.let { stroke ->
+            drawStroke(canvas, stroke)
+        }
+    }
+
+    private fun drawStroke(
+        canvas: Canvas,
+        stroke: Stroke
+    ) {
+        if (stroke.points.isEmpty()) return
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = stroke.colorArgb
+            alpha = (stroke.opacity * 255f).toInt().coerceIn(0, 255)
+        }
+
+        val path =
+            buildSmoothStrokePath(
+                stroke.points
+            )
+
+        val first =
+            stroke.points.first()
+
+        paint.strokeWidth =
+            stroke.width
+
+        if (stroke.points.size == 1) {
+            canvas.drawCircle(
+                first.x,
+                first.y,
+                stroke.width / 2f,
+                paint
+            )
+        } else {
+            canvas.drawPath(
+                path,
+                paint
+            )
+        }
+    }
+
+    private fun drawSelectedStroke(
+        canvas: Canvas,
+        stroke: Stroke
+    ) {
+        if (stroke.points.isEmpty()) {
+            return
+        }
+
+        val paint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = 0xff1565c0.toInt()
+                alpha = 180
+                strokeWidth =
+                    effectiveStrokeWidth(
+                        stroke,
+                        stroke.points
+                            .map { it.pressure }
+                            .average()
+                            .toFloat()
+                    ) + dpFloat(6f)
+            }
+
+        val path =
+            buildSmoothStrokePath(
+                stroke.points
+            )
+
+        val first =
+            stroke.points.first()
+
+        if (stroke.points.size == 1) {
+            canvas.drawCircle(
+                first.x,
+                first.y,
+                paint.strokeWidth / 2f,
+                paint
+            )
+        } else {
+            canvas.drawPath(
+                path,
+                paint
+            )
+        }
+    }
+
+    private fun buildSmoothStrokePath(
+        points: List<StrokePoint>
+    ): Path {
+        val path = Path()
+
+        if (points.isEmpty()) {
+            return path
+        }
+
+        val first =
+            points.first()
+
+        path.moveTo(
+            first.x,
+            first.y
+        )
+
+        if (points.size == 1) {
+            return path
+        }
+
+        if (points.size == 2) {
+            val second =
+                points[1]
+
+            path.lineTo(
+                second.x,
+                second.y
+            )
+
+            return path
+        }
+
+        var current =
+            points[1]
+
+        for (index in 2 until points.size) {
+            val next =
+                points[index]
+
+            val midpointX =
+                (
+                    current.x +
+                        next.x
+                    ) / 2f
+
+            val midpointY =
+                (
+                    current.y +
+                        next.y
+                    ) / 2f
+
+            path.quadTo(
+                current.x,
+                current.y,
+                midpointX,
+                midpointY
+            )
+
+            current = next
+        }
+
+        path.quadTo(
+            current.x,
+            current.y,
+            current.x,
+            current.y
+        )
+
+        return path
+    }
+
+    private fun effectiveStrokeWidth(
+        stroke: Stroke,
+        pressure: Float
+    ): Float {
+        val pressureFactor =
+            0.55f + pressure.coerceIn(0f, 1f) * 0.45f
+
+        return stroke.width * pressureFactor
+    }
+
+    private fun widthForTool(tool: InkTool): Float {
+        return when (tool) {
+            InkTool.PEN -> dpFloat(PEN_WIDTH)
+            InkTool.HIGHLIGHTER -> dpFloat(HIGHLIGHTER_WIDTH)
+            InkTool.ERASER -> dpFloat(ERASER_RADIUS)
+        }
+    }
+
+    private fun opacityForTool(tool: InkTool): Float {
+        return when (tool) {
+            InkTool.PEN -> PEN_OPACITY
+            InkTool.HIGHLIGHTER -> HIGHLIGHTER_OPACITY
+            InkTool.ERASER -> 1f
+        }
+    }
+
+    private fun colorForTool(tool: InkTool): Int {
+        return when (tool) {
+            InkTool.PEN -> PEN_COLOR
+            InkTool.HIGHLIGHTER -> HIGHLIGHTER_COLOR
+            InkTool.ERASER -> PEN_COLOR
+        }
+    }
+
+    private fun viewToDocumentX(viewX: Float): Float {
+        return (scrollXPosition + viewX) / zoom
+    }
+
+    private fun viewToDocumentY(viewY: Float): Float {
+        return (scrollYPosition + viewY) / zoom
+    }
+
+    private fun findAnnotationPage(
+        documentX: Float,
+        documentY: Float
+    ): Int {
+        pageRects.forEachIndexed { index, rect ->
+            val bitmapTop =
+                rect.top + dp(PAGE_LABEL_HEIGHT_DP)
+
+            if (
+                documentX >= rect.left &&
+                documentX <= rect.right &&
+                documentY >= bitmapTop &&
+                documentY <= rect.bottom
+            ) {
+                return index
+            }
+        }
+
+        return -1
+    }
+
+    private fun findStrokePageIndex(
+        stroke: Stroke
+    ): Int {
+        val firstPoint =
+            stroke.points.firstOrNull()
+                ?: return -1
+
+        return findAnnotationPage(
+            firstPoint.x,
+            firstPoint.y
+        )
+    }
+
+    private fun findStrokeAt(
+        documentX: Float,
+        documentY: Float
+    ): Stroke? {
+        var bestStroke: Stroke? = null
+        var bestDistance = Float.MAX_VALUE
+
+        strokes.asReversed().forEach { stroke ->
+            val threshold =
+                dpFloat(8f) +
+                    (
+                        stroke.points.maxOfOrNull {
+                            effectiveStrokeWidth(
+                                stroke,
+                                it.pressure
+                            )
+                        } ?: 0f
+                    ) / 2f
+
+            var strokeDistance =
+                Float.MAX_VALUE
+
+            stroke.points.forEach { point ->
+                val distance =
+                    kotlin.math.sqrt(
+                        distanceSquared(
+                            documentX,
+                            documentY,
+                            point.x,
+                            point.y
+                        )
+                    )
+
+                if (distance <= threshold) {
+                    strokeDistance =
+                        minOf(
+                            strokeDistance,
+                            distance
+                        )
+                }
+            }
+
+            if (strokeDistance < bestDistance) {
+                bestDistance = strokeDistance
+                bestStroke = stroke
+            }
+        }
+
+        return bestStroke
+    }
+
+    private fun eraseAt(
+        documentX: Float,
+        documentY: Float
+    ) {
+        val radius = dpFloat(ERASER_RADIUS + ERASER_HIT_PADDING)
+
+        val iterator = strokes.iterator()
+        var changed = false
+
+        while (iterator.hasNext()) {
+            val stroke = iterator.next()
+
+            if (
+                stroke.points.any { point ->
+                    distanceSquared(
+                        documentX,
+                        documentY,
+                        point.x,
+                        point.y
+                    ) <=
+                        square(
+                            radius +
+                                effectiveStrokeWidth(
+                                    stroke,
+                                    point.pressure
+                                ) / 2f
+                        )
+                }
+            ) {
+                iterator.remove()
+                changed = true
+            }
+        }
+
+        if (changed) {
+            invalidate()
+        }
+    }
+
+    private fun distanceSquared(
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float
+    ): Float {
+        val dx = x1 - x2
+        val dy = y1 - y2
+        return dx * dx + dy * dy
+    }
+
+    private fun square(value: Float): Float {
+        return value * value
+    }
+
+    private fun dpFloat(value: Float): Float {
+        return value * resources.displayMetrics.density
+    }
 
     private fun findCharacter(
         viewX: Float,
@@ -678,7 +1796,7 @@ class DocumentViewport(
                     documentX -
                         bitmapRect.left
                     ) *
-                    page.bitmap.width.toFloat() /
+                    page.widthPixels.toFloat() /
                     bitmapRect.width()
 
             val bitmapY =
@@ -686,7 +1804,7 @@ class DocumentViewport(
                     documentY -
                         bitmapRect.top
                     ) *
-                    page.bitmap.height.toFloat() /
+                    page.heightPixels.toFloat() /
                     bitmapRect.height()
 
             var bestIndex = -1
@@ -792,6 +1910,81 @@ class DocumentViewport(
         }
     }
 
+    fun focusSelection(
+        pageIndex: Int,
+        startCharacter: Int,
+        endCharacter: Int
+    ) {
+        require(pageIndex in pages.indices) {
+            "Page index is outside the loaded document."
+        }
+        require(startCharacter >= 0) {
+            "Selection start must not be negative."
+        }
+        require(endCharacter > startCharacter) {
+            "Selection range must not be empty."
+        }
+
+        val page = pages[pageIndex]
+
+        require(endCharacter <= page.text.text.length) {
+            "Selection end exceeds page text."
+        }
+
+        selectionPage = pageIndex
+        selectionStart = startCharacter
+        selectionEnd = endCharacter - 1
+        selecting = false
+
+        val pageRect = pageRects[pageIndex]
+
+        val bitmapRect = RectF(
+            pageRect.left,
+            pageRect.top + dp(PAGE_LABEL_HEIGHT_DP),
+            pageRect.right,
+            pageRect.bottom
+        )
+
+        val scaleX =
+            bitmapRect.width() / page.widthPixels.toFloat()
+
+        val scaleY =
+            bitmapRect.height() / page.heightPixels.toFloat()
+
+        val selectedCharacters =
+            page.text.characters.filter {
+                it.characterIndex in startCharacter until endCharacter
+            }
+
+        require(selectedCharacters.isNotEmpty()) {
+            "Selection contains no character geometry."
+        }
+
+        val left = selectedCharacters.minOf { it.rect.left }
+        val top = selectedCharacters.minOf { it.rect.top }
+        val right = selectedCharacters.maxOf { it.rect.right }
+        val bottom = selectedCharacters.maxOf { it.rect.bottom }
+
+        val centerX =
+            bitmapRect.left +
+                ((left + right) / 2.0).toFloat() * scaleX
+
+        val centerY =
+            bitmapRect.top +
+                ((top + bottom) / 2.0).toFloat() * scaleY
+
+        scrollXPosition =
+            centerX * zoom - width / 2f
+
+        scrollYPosition =
+            centerY * zoom - height / 2f
+
+        clampScroll()
+        listener?.onViewportChanged()
+        dispatchSelection()
+        invalidate()
+    }
+
     private fun rebuildPageRects() {
         pageRects.clear()
 
@@ -814,7 +2007,7 @@ class DocumentViewport(
             min(
                 availableWidth,
                 pages.maxOf {
-                    it.bitmap.width
+                    it.widthPixels
                 }
             ).toFloat()
 
@@ -824,8 +2017,8 @@ class DocumentViewport(
 
             val pageHeight =
                 pageWidth *
-                    page.bitmap.height.toFloat() /
-                    page.bitmap.width.toFloat()
+                    page.heightPixels.toFloat() /
+                    page.widthPixels.toFloat()
 
             val totalHeight =
                 dp(
