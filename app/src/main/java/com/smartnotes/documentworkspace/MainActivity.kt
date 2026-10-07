@@ -32,7 +32,6 @@ import com.smartnotes.core.model.StrokePoint
 import com.smartnotes.core.model.WorkspaceConnection
 import com.smartnotes.core.model.WorkspaceConnectionEndpoint
 import com.smartnotes.core.model.WorkspaceObjectId
-import com.smartnotes.core.model.WorkspaceNote
 import com.smartnotes.document.api.DocumentHandle
 import com.smartnotes.document.api.DocumentSource
 import com.smartnotes.document.api.RenderViewport
@@ -75,7 +74,6 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var openButton: Button
     private lateinit var addExcerptButton: Button
-    private lateinit var addNoteButton: Button
     private lateinit var selectToolButton: Button
     private lateinit var penToolButton: Button
     private lateinit var highlightToolButton: Button
@@ -264,26 +262,6 @@ class MainActivity : Activity() {
                 }
             }
 
-        addNoteButton =
-            Button(this).apply {
-                text = "NOTE"
-                isEnabled = false
-                setOnClickListener {
-                    showToolPalette(
-                        this,
-                        "Notes",
-                        listOf(
-                            "Add note" to {
-                                createWorkspaceNote()
-                            },
-                            "Add excerpt" to {
-                                addExcerptButton.performClick()
-                            }
-                        )
-                    )
-                }
-            }
-
         linkToolButton =
             Button(this).apply {
                 text = ""
@@ -442,8 +420,6 @@ documentViewport.setInkTool(InkTool.ERASER)
 
                     addExcerptButton.isEnabled =
                         currentDocumentId != null
-                    addNoteButton.isEnabled =
-                        currentProjectId != null
 
                     android.util.Log.i(
                         "DocumentWorkspace",
@@ -461,8 +437,6 @@ documentViewport.setInkTool(InkTool.ERASER)
 
                     addExcerptButton.isEnabled =
                         false
-                    addNoteButton.isEnabled =
-                        currentProjectId != null
                 }
 
                 override fun onAnnotationsChanged() {
@@ -489,12 +463,6 @@ documentViewport.setInkTool(InkTool.ERASER)
                     focusExcerptSource(
                         excerpt
                     )
-                }
-
-                override fun onNoteClicked(
-                    note: WorkspaceNote
-                ) {
-                    editWorkspaceNote(note)
                 }
 
                 override fun onWorkspaceChanged() {
@@ -537,12 +505,6 @@ documentViewport.setInkTool(InkTool.ERASER)
             addExcerptButton,
             R.drawable.ic_excerpt,
             "Add excerpt to workspace"
-        )
-
-        styleToolbarIcon(
-            addNoteButton,
-            R.drawable.ic_note,
-            "Add note"
         )
 
         styleToolbarIcon(
@@ -635,14 +597,6 @@ documentViewport.setInkTool(InkTool.ERASER)
 
                 addView(
                     addExcerptButton,
-                    LinearLayout.LayoutParams(
-                        dp(44),
-                        dp(44)
-                    )
-                )
-
-                addView(
-                    addNoteButton,
                     LinearLayout.LayoutParams(
                         dp(44),
                         dp(44)
@@ -1620,115 +1574,6 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
     }
 
-    private fun createWorkspaceNote() {
-        val projectId = currentProjectId ?: return
-        val documentId = currentDocumentId
-
-        val selectedObjectId = workspaceView.selectedWorkspaceObjectId()
-
-        val selectionAnchor =
-            if (currentSelection != null &&
-                documentId != null &&
-                currentSelection!!.pageIndex in pageTexts.indices
-            ) {
-                SourceAnchorFactory.create(
-                    documentId = documentId,
-                    pageText = pageTexts[currentSelection!!.pageIndex],
-                    selection = currentSelection!!
-                )
-            } else {
-                null
-            }
-
-        val linkedExcerptId =
-            selectionAnchor?.let { workspaceView.findExcerptIdForSourceAnchor(it) }
-                ?: selectedObjectId?.takeIf {
-                    workspaceView.sourceAnchorForObject(it) != null &&
-                        workspaceView.getWorkspaceNote(it) == null
-                }
-
-        val sourceAnchor =
-            selectionAnchor
-                ?: linkedExcerptId?.let { workspaceView.sourceAnchorForObject(it) }
-
-        val editor = EditText(this).apply {
-            setSingleLine(false)
-            minLines = 6
-            gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(20), dp(16), dp(20), dp(16))
-            hint = "Write a note…"
-        }
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(if (sourceAnchor != null || linkedExcerptId != null) "New linked note" else "New workspace note")
-            .setView(editor)
-            .setNegativeButton("CANCEL", null)
-            .setPositiveButton("ADD", null)
-            .create()
-
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val text = editor.text.toString().trim()
-                if (text.isEmpty()) {
-                    editor.error = "Note text is required"
-                    return@setOnClickListener
-                }
-                val note = WorkspaceNote(
-                    objectId = WorkspaceObjectId.new(),
-                    projectId = projectId,
-                    text = text,
-                    sourceAnchor = sourceAnchor,
-                    linkedExcerptId = linkedExcerptId
-                )
-                workspaceView.addNote(projectId, note)
-                saveWorkspaceState()
-                dialog.dismiss()
-            }
-        }
-        dialog.show()
-    }
-
-    private fun editWorkspaceNote(note: WorkspaceNote) {
-        val editor = EditText(this).apply {
-            setSingleLine(false)
-            minLines = 6
-            gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(20), dp(16), dp(20), dp(16))
-            setText(note.text)
-            setSelection(text.length)
-        }
-
-        val builder = AlertDialog.Builder(this)
-            .setTitle("Edit note")
-            .setView(editor)
-            .setNegativeButton("CANCEL", null)
-            .setPositiveButton("SAVE", null)
-
-        note.sourceAnchor?.let { anchor ->
-            builder.setNeutralButton("GO TO SOURCE", null)
-        }
-
-        val dialog = builder.create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val text = editor.text.toString().trim()
-                if (text.isEmpty()) {
-                    editor.error = "Note text is required"
-                    return@setOnClickListener
-                }
-                if (workspaceView.updateWorkspaceNoteText(note.objectId, text)) {
-                    saveWorkspaceState()
-                    dialog.dismiss()
-                }
-            }
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-                note.sourceAnchor?.let { focusSourceAnchor(it) }
-                dialog.dismiss()
-            }
-        }
-        dialog.show()
-    }
-
     private fun focusSourceAnchor(anchor: com.smartnotes.core.model.SourceAnchor) {
         val documentId = currentDocumentId ?: return
         if (anchor.documentId != documentId) return
@@ -1987,8 +1832,6 @@ documentViewport.setInkTool(InkTool.ERASER)
         currentDocumentId =
             restoreState?.documentId
                 ?: DocumentId.new()
-
-        addNoteButton.isEnabled = currentProjectId != null
 
         workspaceView.clearObjects()
         workspaceView.resetCamera()

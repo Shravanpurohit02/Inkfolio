@@ -14,7 +14,6 @@ import android.view.View
 import com.smartnotes.core.model.AnnotationSpace
 import com.smartnotes.core.model.Excerpt
 import com.smartnotes.core.model.SourceAnchor
-import com.smartnotes.core.model.WorkspaceNote
 import com.smartnotes.core.model.InkTool
 import com.smartnotes.core.model.Stroke
 import com.smartnotes.core.model.StrokeId
@@ -39,11 +38,6 @@ class WorkspaceView(
             excerpt: Excerpt
         )
 
-        fun onNoteClicked(
-            note: WorkspaceNote
-        ) {
-        }
-
         fun onWorkspaceChanged() {
         }
 
@@ -57,7 +51,6 @@ class WorkspaceView(
     private data class WorkspaceItem(
         var objectModel: WorkspaceObject,
         var excerpt: Excerpt? = null,
-        var note: WorkspaceNote? = null
     )
 
     private enum class GestureMode {
@@ -495,9 +488,9 @@ class WorkspaceView(
                 zIndex = item.objectModel.zIndex,
                 type = item.objectModel.type,
                 selectedText = item.excerpt?.displayText,
-                sourceAnchor = item.excerpt?.sourceAnchor ?: item.note?.sourceAnchor,
-                noteText = item.note?.text,
-                linkedExcerptId = item.note?.linkedExcerptId
+                sourceAnchor = item.excerpt?.sourceAnchor,
+                noteText = null,
+                linkedExcerptId = null
             )
         }
     }
@@ -542,37 +535,7 @@ class WorkspaceView(
                         )
                     )
                 }
-                WorkspaceObjectType.NOTE -> {
-                    val noteText = persisted.noteText
-                        ?: return@forEach
-                    items += WorkspaceItem(
-                        objectModel = objectModel,
-                        note = WorkspaceNote(
-                            objectId = persisted.objectId,
-                            projectId = persisted.projectId,
-                            text = noteText,
-                            sourceAnchor = persisted.sourceAnchor,
-                            linkedExcerptId = persisted.linkedExcerptId
-                        )
-                    )
-                }
                 else -> return@forEach
-            }
-        }
-
-        val excerptIds =
-            items.asSequence()
-                .filter { it.objectModel.type == WorkspaceObjectType.EXCERPT }
-                .map { it.objectModel.id }
-                .toSet()
-
-        items.forEachIndexed { index, item ->
-            val note = item.note ?: return@forEachIndexed
-            val linkedExcerptId = note.linkedExcerptId
-            if (linkedExcerptId != null && linkedExcerptId !in excerptIds) {
-                items[index] = item.copy(
-                    note = note.copy(linkedExcerptId = null)
-                )
             }
         }
 
@@ -646,66 +609,11 @@ class WorkspaceView(
         invalidate()
     }
 
-    fun addNote(
-        projectId: ProjectId,
-        note: WorkspaceNote
-    ) {
-        addNote(
-            projectId = projectId,
-            note = note,
-            bounds = WorkspaceBounds(
-                x = cameraX + 40.0,
-                y = cameraY + 40.0,
-                width = DEFAULT_NOTE_WIDTH,
-                height = DEFAULT_NOTE_HEIGHT
-            )
-        )
-    }
-
-    fun addNote(
-        projectId: ProjectId,
-        note: WorkspaceNote,
-        bounds: WorkspaceBounds
-    ) {
-        require(note.projectId == projectId)
-        val objectModel = WorkspaceObject(
-            id = note.objectId,
-            projectId = projectId,
-            type = WorkspaceObjectType.NOTE,
-            bounds = bounds,
-            zIndex = nextZIndex()
-        )
-        items += WorkspaceItem(
-            objectModel = objectModel,
-            note = note
-        )
-        selectedObjectId = objectModel.id
-        listener?.onWorkspaceChanged()
-        invalidate()
-    }
-
-    fun getWorkspaceNote(objectId: WorkspaceObjectId): WorkspaceNote? =
-        items.firstOrNull { it.objectModel.id == objectId }?.note
-
-    fun updateWorkspaceNoteText(
-        objectId: WorkspaceObjectId,
-        text: String
-    ): Boolean {
-        val normalized = text.trim()
-        if (normalized.isEmpty()) return false
-        val item = items.firstOrNull { it.objectModel.id == objectId } ?: return false
-        val note = item.note ?: return false
-        item.note = note.copy(text = normalized)
-        listener?.onWorkspaceChanged()
-        invalidate()
-        return true
-    }
-
     fun sourceAnchorForObject(
         objectId: WorkspaceObjectId
     ): SourceAnchor? {
         val item = items.firstOrNull { it.objectModel.id == objectId } ?: return null
-        return item.excerpt?.sourceAnchor ?: item.note?.sourceAnchor
+        return item.excerpt?.sourceAnchor
     }
 
     fun findExcerptIdForSourceAnchor(
@@ -799,7 +707,6 @@ class WorkspaceView(
             .forEach {
                 when (it.objectModel.type) {
                     WorkspaceObjectType.EXCERPT -> drawExcerpt(canvas, it)
-                    WorkspaceObjectType.NOTE -> drawNote(canvas, it)
                     else -> Unit
                 }
             }
@@ -1416,48 +1323,6 @@ class WorkspaceView(
         }
     }
 
-    private fun drawNote(
-        canvas: Canvas,
-        item: WorkspaceItem
-    ) {
-        val bounds = item.objectModel.bounds
-        val rect = RectF(
-            bounds.x.toFloat(),
-            bounds.y.toFloat(),
-            bounds.right.toFloat(),
-            bounds.bottom.toFloat()
-        )
-
-        canvas.drawRoundRect(rect, CARD_RADIUS, CARD_RADIUS, cardPaint)
-        val border = if (item.objectModel.id == selectedObjectId) selectedBorderPaint else borderPaint
-        canvas.drawRoundRect(rect, CARD_RADIUS, CARD_RADIUS, border)
-
-        val availableWidth = max(1f, rect.width() - CARD_PADDING * 2)
-        val noteText = item.note?.text.orEmpty()
-        val lines = wrapText(noteText.replace("\n", " ").replace(Regex("\\s+"), " ").trim(), availableWidth)
-        var baseline = rect.top + CARD_PADDING + textPaint.textSize
-
-        lines.forEach { line ->
-            if (baseline < rect.bottom - CARD_PADDING - 28f) {
-                canvas.drawText(line, rect.left + CARD_PADDING, baseline, textPaint)
-                baseline += textPaint.textSize * 1.35f
-            }
-        }
-
-        val linkLabel = when {
-            item.note?.sourceAnchor != null && item.note?.linkedExcerptId != null -> "Linked excerpt • Page ${item.note!!.sourceAnchor!!.pageIndex + 1}"
-            item.note?.sourceAnchor != null -> "Source • Page ${item.note!!.sourceAnchor!!.pageIndex + 1}"
-            item.note?.linkedExcerptId != null -> "Linked excerpt"
-            else -> "Workspace note"
-        }
-        canvas.drawText(linkLabel, rect.left + CARD_PADDING, rect.bottom - CARD_PADDING, sourcePaint)
-
-        if (item.objectModel.id == selectedObjectId) {
-            drawResizeHandle(canvas, rect)
-            drawConnectionHandle(canvas, rect)
-        }
-    }
-
     private fun drawResizeHandle(
         canvas: Canvas,
         rect: RectF
@@ -1972,8 +1837,6 @@ class WorkspaceView(
                 if (wasTap) {
                     clicked!!.excerpt?.let {
                         listener?.onExcerptClicked(it)
-                    } ?: clicked!!.note?.let {
-                        listener?.onNoteClicked(it)
                     }
                 }
 
