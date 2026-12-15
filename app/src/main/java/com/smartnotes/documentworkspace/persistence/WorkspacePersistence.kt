@@ -62,6 +62,12 @@ data class PersistedDocumentStroke(
     val coordinateSpace: AnnotationSpace
 )
 
+data class PersistedNamedWorkspace(
+    val id: String,
+    val name: String,
+    val createdAt: Long
+)
+
 data class PersistedWorkspaceState(
     val projectId: ProjectId,
     val documentId: DocumentId,
@@ -81,6 +87,12 @@ class WorkspacePersistence(context: Context) {
     companion object {
         private const val PREFS_NAME = "document_workspace_persistence"
         private const val STATE_KEY = "active_workspace"
+        private const val PROJECT_STATE_KEY_PREFIX = "project_workspace_"
+        private const val PROJECT_DOCUMENT_STATE_KEY_PREFIX =
+            "project_document_workspace_"
+        private const val NAMED_WORKSPACE_STATE_PREFIX = "named_workspace_state_"
+        private const val NAMED_WORKSPACE_CATALOG_PREFIX = "named_workspace_catalog_"
+        private const val ACTIVE_NAMED_WORKSPACE_PREFIX = "active_named_workspace_"
 
         private const val VERSION = 8
         private const val KEY_VERSION = "version"
@@ -177,6 +189,22 @@ class WorkspacePersistence(context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun save(state: PersistedWorkspaceState) {
+        saveInternal(state, updateActiveSnapshot = true)
+    }
+
+    /**
+     * Writes a project's and document's snapshots without changing the active
+     * workspace. Used by importers that must not switch or overwrite active work.
+     */
+    fun saveProjectSnapshot(state: PersistedWorkspaceState) {
+        saveInternal(state, updateActiveSnapshot = false)
+    }
+
+    private fun saveInternal(
+        state: PersistedWorkspaceState,
+        updateActiveSnapshot: Boolean,
+        importedNamedWorkspaceId: String? = null
+    ) {
         val root = JSONObject()
 
         root.put(KEY_VERSION, VERSION)
@@ -457,9 +485,249 @@ class WorkspacePersistence(context: Context) {
             documentStrokes
         )
 
-        preferences.edit()
-            .putString(STATE_KEY, root.toString())
-            .apply()
+        val encoded = root.toString()
+        val documentKey = documentStateKey(
+            state.projectId,
+            state.documentId
+        )
+
+        val editor = preferences.edit()
+        if (importedNamedWorkspaceId == null) {
+            editor.putString(
+                PROJECT_STATE_KEY_PREFIX + state.projectId.value,
+                encoded
+            ).putString(documentKey, encoded)
+            if (updateActiveSnapshot) {
+                editor.putString(STATE_KEY, encoded)
+            }
+        } else {
+            require(listNamedWorkspaces(state.projectId).any {
+                it.id == importedNamedWorkspaceId
+            }) { "Unknown imported named workspace ID" }
+
+            // Imported LiquidText ink can contain hundreds of thousands of points.
+            // Keep the shared workspace copy in the named-workspace store only;
+            // persist a compact per-document record containing page ink but no
+            // duplicated shared objects, connections, or workspace strokes.
+            val sharedRoot = JSONObject(encoded).put(KEY_DOCUMENT_STROKES, JSONArray())
+            val documentRoot = JSONObject(encoded)
+                .put(KEY_OBJECTS, JSONArray())
+                .put(KEY_CONNECTIONS, JSONArray())
+                .put(KEY_STROKES, JSONArray())
+                .put(KEY_CAMERA_X, 0.0)
+                .put(KEY_CAMERA_Y, 0.0)
+                .put(KEY_ZOOM, 1.0)
+
+            editor.putString(
+                namedWorkspaceStateKey(state.projectId, importedNamedWorkspaceId),
+                sharedRoot.toString()
+            ).putString(documentKey, documentRoot.toString())
+                .putString(
+                    ACTIVE_NAMED_WORKSPACE_PREFIX + state.projectId.value,
+                    importedNamedWorkspaceId
+                )
+        }
+
+        // Commit the shared and document representations atomically before a
+        // project or document switch can proceed.
+        check(editor.commit()) {
+            "Unable to persist workspace snapshot for project " +
+                "${state.projectId.value}, document ${state.documentId.value}"
+        }
+    }
+
+    private fun namedWorkspaceStateKey(projectId: ProjectId, workspaceId: String): String =
+        NAMED_WORKSPACE_STATE_PREFIX + projectId.value + "_" + workspaceId
+
+    private fun namedWorkspaceCatalogKey(projectId: ProjectId): String =
+        NAMED_WORKSPACE_CATALOG_PREFIX + projectId.value
+
+    fun listNamedWorkspaces(projectId: ProjectId): List<PersistedNamedWorkspace> {
+        val key = namedWorkspaceCatalogKey(projectId)
+        val encoded = preferences.getString(key, null)
+        val existing = if (encoded == null) emptyList() else runCatching {
+            val array = JSONArray(encoded)
+            (0 until array.length()).map { index ->
+                val item = array.getJSONObject(index)
+                PersistedNamedWorkspace(
+                    id = item.getString("id"),
+                    name = item.getString("name"),
+                    createdAt = item.optLong("createdAt", 0L)
+                )
+            }
+        }.getOrElse { error ->
+            throw IllegalStateException(
+                "Named workspace catalog is malformed; existing data was preserved",
+                error
+            )
+        }
+        if (existing.isNotEmpty()) {
+            // Recover a missing default-workspace snapshot from the legacy
+            // project snapshot. Never overwrite an existing named snapshot.
+            val defaultId = "default-${projectId.value}"
+            val defaultWorkspace = existing.firstOrNull {
+                it.id == defaultId
+            }
+
+            if (
+                defaultWorkspace != null &&
+                !preferences.contains(
+                    namedWorkspaceStateKey(projectId, defaultWorkspace.id)
+                )
+            ) {
+                val legacyState = load(projectId)
+
+                if (legacyState != null) {
+                    try {
+                        saveNamedWorkspace(legacyState, defaultWorkspace.id)
+                    } catch (error: Exception) {
+                        throw IllegalStateException(
+                            "Unable to recover Main Workspace from the " +
+                                "legacy project snapshot; existing data " +
+                                "was preserved",
+                            error
+                        )
+                    }
+                } else {
+                    persistActiveNamedWorkspace(projectId, defaultWorkspace.id)
+                }
+            }
+
+            return existing
+        }
+
+        val default = PersistedNamedWorkspace(
+            id = "default-${projectId.value}",
+            name = "Main Workspace",
+            createdAt = System.currentTimeMillis()
+        )
+        saveNamedWorkspaceCatalog(projectId, listOf(default))
+
+        // Migrate the existing project snapshot into its default named
+        // workspace. Keep the legacy and per-document snapshots intact.
+        val legacyState = load(projectId)
+        if (legacyState != null) {
+            try {
+                saveNamedWorkspace(legacyState, default.id)
+            } catch (error: Exception) {
+                throw IllegalStateException(
+                    "Unable to migrate the existing project into Main Workspace; " +
+                        "the original snapshot has been preserved",
+                    error
+                )
+            }
+        } else {
+            persistActiveNamedWorkspace(projectId, default.id)
+        }
+
+        return listOf(default)
+    }
+
+    private fun saveNamedWorkspaceCatalog(
+        projectId: ProjectId,
+        workspaces: List<PersistedNamedWorkspace>
+    ) {
+        val array = JSONArray()
+        workspaces.forEach { workspace ->
+            array.put(JSONObject()
+                .put("id", workspace.id)
+                .put("name", workspace.name)
+                .put("createdAt", workspace.createdAt))
+        }
+        check(preferences.edit().putString(
+            namedWorkspaceCatalogKey(projectId), array.toString()
+        ).commit()) { "Unable to save named workspace catalog" }
+    }
+
+    fun createNamedWorkspace(projectId: ProjectId, name: String): PersistedNamedWorkspace {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Workspace name cannot be empty" }
+        val current = listNamedWorkspaces(projectId)
+        require(current.none { it.name.equals(cleanName, ignoreCase = true) }) {
+            "A workspace with that name already exists"
+        }
+        val created = PersistedNamedWorkspace(
+            id = java.util.UUID.randomUUID().toString(),
+            name = cleanName,
+            createdAt = System.currentTimeMillis()
+        )
+        saveNamedWorkspaceCatalog(projectId, current + created)
+        return created
+    }
+
+    fun activeNamedWorkspaceId(projectId: ProjectId): String {
+        val workspaces = listNamedWorkspaces(projectId)
+        val key = ACTIVE_NAMED_WORKSPACE_PREFIX + projectId.value
+        val stored = preferences.getString(key, null)
+        return workspaces.firstOrNull { it.id == stored }?.id ?: workspaces.first().id
+    }
+
+    fun setActiveNamedWorkspace(projectId: ProjectId, workspaceId: String) {
+        require(listNamedWorkspaces(projectId).any { it.id == workspaceId }) {
+            "Unknown workspace ID"
+        }
+        persistActiveNamedWorkspace(projectId, workspaceId)
+    }
+
+    /**
+     * Writes the active workspace ID without reading the catalog.
+     *
+     * This method is deliberately non-recursive because it is also used
+     * during named-workspace catalog initialization and migration.
+     */
+    private fun persistActiveNamedWorkspace(
+        projectId: ProjectId,
+        workspaceId: String
+    ) {
+        check(preferences.edit().putString(
+            ACTIVE_NAMED_WORKSPACE_PREFIX + projectId.value,
+            workspaceId
+        ).commit()) { "Unable to save active workspace" }
+    }
+
+
+    /**
+     * Persists an imported LiquidText project without triplicating its large shared
+     * ink collection into legacy project and document snapshots. Shared workspace
+     * content is stored once in the named-workspace record; document-specific ink
+     * remains in the per-document record.
+     */
+    fun saveImportedNamedWorkspace(
+        state: PersistedWorkspaceState,
+        workspaceId: String
+    ) {
+        saveInternal(
+            state = state,
+            updateActiveSnapshot = false,
+            importedNamedWorkspaceId = workspaceId
+        )
+    }
+
+    fun saveNamedWorkspace(state: PersistedWorkspaceState, workspaceId: String) {
+        // Save the legacy and per-document snapshots first so existing installs
+        // remain recoverable. The named snapshot intentionally excludes page ink.
+        save(state)
+        val documentKey = documentStateKey(state.projectId, state.documentId)
+        val encoded = preferences.getString(documentKey, null)
+            ?: error("Document snapshot missing after save")
+        val root = JSONObject(encoded)
+        root.put(KEY_DOCUMENT_STROKES, JSONArray())
+        check(preferences.edit().putString(
+            namedWorkspaceStateKey(state.projectId, workspaceId), root.toString()
+        ).commit()) { "Unable to save named workspace snapshot" }
+        setActiveNamedWorkspace(state.projectId, workspaceId)
+    }
+
+    fun loadNamedWorkspace(
+        projectId: ProjectId,
+        workspaceId: String
+    ): PersistedWorkspaceState? {
+        val encoded = preferences.getString(
+            namedWorkspaceStateKey(projectId, workspaceId), null
+        ) ?: return null
+        return runCatching { decode(JSONObject(encoded)) }.getOrNull()
+            ?.takeIf { it.projectId == projectId }
+            ?.copy(documentStrokes = emptyList())
     }
 
     fun load(): PersistedWorkspaceState? {
@@ -470,10 +738,111 @@ class WorkspacePersistence(context: Context) {
         }.getOrNull()
     }
 
+    /**
+     * Loads one project's last saved snapshot. The legacy active snapshot
+     * is adopted only when its project ID matches the requested project.
+     * Invalid project snapshots are not overwritten automatically.
+     */
+    fun load(projectId: ProjectId): PersistedWorkspaceState? {
+        val projectKey =
+            PROJECT_STATE_KEY_PREFIX + projectId.value
+
+        val projectEncoded =
+            preferences.getString(projectKey, null)
+
+        if (projectEncoded != null) {
+            val decoded = runCatching {
+                decode(JSONObject(projectEncoded))
+            }.getOrNull()
+
+            return decoded?.takeIf {
+                it.projectId == projectId
+            }
+        }
+
+        val legacyState = load() ?: return null
+        if (legacyState.projectId != projectId) return null
+
+        // Migrate the matching legacy snapshot without deleting it.
+        save(legacyState)
+        return legacyState
+    }
+
+    /**
+     * Loads a specific document's workspace without accidentally restoring
+     * another PDF from the same project.
+     *
+     * Older installations may have only the active or project-level
+     * snapshot. Those snapshots are adopted only when both IDs match.
+     */
+    fun load(
+        projectId: ProjectId,
+        documentId: DocumentId
+    ): PersistedWorkspaceState? {
+        val encoded = preferences.getString(
+            documentStateKey(projectId, documentId),
+            null
+        )
+
+        if (encoded != null) {
+            val decoded = runCatching {
+                decode(JSONObject(encoded))
+            }.getOrNull()
+
+            return decoded?.takeIf {
+                it.projectId == projectId &&
+                    it.documentId == documentId
+            }
+        }
+
+        val projectSnapshot = preferences.getString(
+            PROJECT_STATE_KEY_PREFIX + projectId.value,
+            null
+        )
+
+        val matchingProjectState = projectSnapshot?.let {
+            runCatching { decode(JSONObject(it)) }.getOrNull()
+        }?.takeIf {
+            it.projectId == projectId &&
+                it.documentId == documentId
+        }
+
+        if (matchingProjectState != null) {
+            save(matchingProjectState)
+            return matchingProjectState
+        }
+
+        val activeState = load() ?: return null
+        if (
+            activeState.projectId != projectId ||
+            activeState.documentId != documentId
+        ) {
+            return null
+        }
+
+        // Preserve the legacy active state while creating its new
+        // document-specific copy.
+        save(activeState)
+        return activeState
+    }
+
+    private fun documentStateKey(
+        projectId: ProjectId,
+        documentId: DocumentId
+    ): String =
+        PROJECT_DOCUMENT_STATE_KEY_PREFIX +
+            projectId.value + "_" + documentId.value
+
     fun clear() {
-        preferences.edit()
-            .remove(STATE_KEY)
-            .apply()
+        // This only clears the legacy active pointer. Per-project and
+        // per-document snapshots must remain intact.
+        check(
+            preferences.edit()
+                .remove(STATE_KEY)
+                .commit()
+        ) {
+            "Unable to clear the active workspace pointer"
+        }
     }
 
     private fun decode(root: JSONObject): PersistedWorkspaceState {

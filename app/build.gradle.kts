@@ -49,10 +49,11 @@ android {
 
     defaultConfig {
         applicationId = "com.smartnotes.documentworkspace"
-        minSdk = 21 
+        minSdk = 23 
         targetSdk = 36  
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
         vectorDrawables { 
             useSupportLibrary = true
@@ -155,4 +156,8 @@ dependencies {
     implementation("com.google.android.material:material:1.9.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.1")
 }

@@ -1,0 +1,179 @@
+package com.smartnotes.documentworkspace.persistence
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/**
+ * Durable metadata catalog for projects and their source documents.
+ *
+ * Workspace content remains owned by WorkspacePersistence until the
+ * versioned project-content migration is implemented.
+ */
+class ProjectCatalogPersistence(context: Context) {
+
+    companion object {
+        private const val PREFS_NAME = "document_workspace_project_catalog"
+        private const val CATALOG_KEY = "catalog_json"
+        private const val SCHEMA_VERSION = 1
+
+        private const val KEY_VERSION = "version"
+        private const val KEY_PROJECTS = "projects"
+        private const val KEY_ID = "id"
+        private const val KEY_NAME = "name"
+        private const val KEY_CREATED_AT = "createdAt"
+        private const val KEY_UPDATED_AT = "updatedAt"
+        private const val KEY_DOCUMENTS = "documents"
+        private const val KEY_DOCUMENT_ID = "documentId"
+        private const val KEY_DISPLAY_NAME = "displayName"
+        private const val KEY_SOURCE_URI = "sourceUri"
+        private const val KEY_TYPE = "type"
+        private const val KEY_LAST_OPENED_AT = "lastOpenedAt"
+    }
+
+    private val preferences =
+        context.applicationContext.getSharedPreferences(
+            PREFS_NAME,
+            Context.MODE_PRIVATE
+        )
+
+    /**
+     * Registers or updates a document without deleting other projects
+     * or documents. Returns false if existing catalog data is invalid
+     * or if Android cannot commit the updated catalog.
+     */
+    @Synchronized
+    fun upsertDocument(
+        projectId: String,
+        documentId: String,
+        sourceUri: String,
+        displayName: String
+    ): Boolean {
+        if (
+            projectId.isBlank() ||
+            documentId.isBlank() ||
+            sourceUri.isBlank() ||
+            displayName.isBlank()
+        ) {
+            return false
+        }
+
+        val existing =
+            preferences.getString(CATALOG_KEY, null)
+
+        val root = if (existing == null) {
+            JSONObject()
+                .put(KEY_VERSION, SCHEMA_VERSION)
+                .put(KEY_PROJECTS, JSONArray())
+        } else {
+            try {
+                JSONObject(existing).also { decoded ->
+                    if (
+                        decoded.optInt(KEY_VERSION, -1) !=
+                        SCHEMA_VERSION ||
+                        decoded.optJSONArray(KEY_PROJECTS) == null
+                    ) {
+                        return false
+                    }
+                }
+            } catch (_: JSONException) {
+                // Never replace an unreadable catalog with an empty one.
+                return false
+            }
+        }
+
+        val projects =
+            root.optJSONArray(KEY_PROJECTS) ?: return false
+
+        val now = System.currentTimeMillis()
+        var project: JSONObject? = null
+
+        for (index in 0 until projects.length()) {
+            val candidate =
+                projects.optJSONObject(index) ?: return false
+
+            if (candidate.optString(KEY_ID) == projectId) {
+                project = candidate
+                break
+            }
+        }
+
+        if (project == null) {
+            val projectName =
+                displayName.substringBeforeLast('.', displayName)
+                    .trim()
+                    .ifBlank { displayName }
+
+            project = JSONObject()
+                .put(KEY_ID, projectId)
+                .put(KEY_NAME, projectName)
+                .put(KEY_CREATED_AT, now)
+                .put(KEY_UPDATED_AT, now)
+                .put(KEY_DOCUMENTS, JSONArray())
+
+            projects.put(project)
+        }
+
+        val documents =
+            project.optJSONArray(KEY_DOCUMENTS) ?: return false
+
+        var documentFound = false
+
+        for (index in 0 until documents.length()) {
+            val document =
+                documents.optJSONObject(index) ?: return false
+
+            if (document.optString(KEY_DOCUMENT_ID) == documentId) {
+                document.put(KEY_DISPLAY_NAME, displayName)
+                document.put(KEY_SOURCE_URI, sourceUri)
+                document.put(KEY_TYPE, "PDF")
+                document.put(KEY_LAST_OPENED_AT, now)
+                documentFound = true
+                break
+            }
+        }
+
+        if (!documentFound) {
+            documents.put(
+                JSONObject()
+                    .put(KEY_DOCUMENT_ID, documentId)
+                    .put(KEY_DISPLAY_NAME, displayName)
+                    .put(KEY_SOURCE_URI, sourceUri)
+                    .put(KEY_TYPE, "PDF")
+                    .put(KEY_LAST_OPENED_AT, now)
+            )
+        }
+
+        project.put(KEY_UPDATED_AT, now)
+
+        return preferences.edit()
+            .putString(CATALOG_KEY, root.toString())
+            .commit()
+    }
+
+    /**
+     * Returns the raw catalog JSON for diagnostics and future project
+     * library UI. Returns null when no catalog exists or its contents
+     * cannot be trusted.
+     */
+    @Synchronized
+    fun readCatalogJson(): String? {
+        val encoded =
+            preferences.getString(CATALOG_KEY, null) ?: return null
+
+        return try {
+            val root = JSONObject(encoded)
+            if (
+                root.optInt(KEY_VERSION, -1) != SCHEMA_VERSION ||
+                root.optJSONArray(KEY_PROJECTS) == null
+            ) {
+                null
+            } else {
+                root.toString()
+            }
+        } catch (_: JSONException) {
+            null
+        }
+    }
+}

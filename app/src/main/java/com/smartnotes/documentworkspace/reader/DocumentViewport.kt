@@ -1,5 +1,6 @@
 package com.smartnotes.documentworkspace.reader
 
+import com.smartnotes.documentworkspace.ink.PartialStrokeEraser
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -25,6 +26,7 @@ import kotlin.math.min
 import com.smartnotes.core.model.DocumentId
 import com.smartnotes.core.model.TextRange
 import com.smartnotes.core.model.TextRect
+import com.smartnotes.documentworkspace.input.StylusInputLayer
 
 class DocumentViewport(
     context: Context
@@ -33,7 +35,7 @@ class DocumentViewport(
     data class Page(
         val widthPixels: Int,
         val heightPixels: Int,
-        val text: PageText,
+        var text: PageText,
         var bitmap: Bitmap? = null
     ) {
         init {
@@ -151,6 +153,7 @@ class DocumentViewport(
     private var lastTouchY = 0f
 
     private var activeInkTool: InkTool? = null
+    private var fingerNavigationInProgress = false
     private val strokes = ArrayList<Stroke>()
     private var activeStroke: Stroke? = null
     private var activeStrokePage = -1
@@ -643,6 +646,38 @@ class DocumentViewport(
         clampScroll()
     }
 
+    fun currentZoom(): Float =
+        zoom
+
+    fun visiblePageIndices(): List<Int> {
+        if (
+            pages.isEmpty() ||
+            height <= 0
+        ) {
+            return emptyList()
+        }
+
+        val visibleTop =
+            scrollYPosition / zoom
+
+        val visibleBottom =
+            (
+                scrollYPosition +
+                    height
+                ) / zoom
+
+        return pageRects.mapIndexedNotNull { index, rect ->
+            if (
+                rect.bottom >= visibleTop &&
+                rect.top <= visibleBottom
+            ) {
+                index
+            } else {
+                null
+            }
+        }
+    }
+
     fun setPageBitmap(
         pageIndex: Int,
         bitmap: Bitmap
@@ -667,6 +702,23 @@ class DocumentViewport(
 
         pages[pageIndex].bitmap = bitmap
 
+        invalidate()
+    }
+
+
+    fun setPageText(
+        pageIndex: Int,
+        pageText: com.smartnotes.core.model.PageText
+    ) {
+        if (pageIndex !in pages.indices) {
+            return
+        }
+
+        require(pageText.pageIndex == pageIndex) {
+            "Page text index does not match the target page."
+        }
+
+        pages[pageIndex].text = pageText
         invalidate()
     }
 
@@ -852,6 +904,15 @@ class DocumentViewport(
     ): Boolean {
 
         if (activeInkTool != null) {
+            // Finger input remains navigation input while a drawing tool is selected.
+            // If a finger/palm joins an in-progress stylus stroke, cancel that stroke
+            // rather than committing a line across the unintended contact.
+            if (activeStroke != null && event.pointerCount > 1) {
+                activeStroke = null
+                activeStrokePage = -1
+                invalidate()
+                return true
+            }
             return handleAnnotationTouch(event)
         }
 
@@ -967,6 +1028,7 @@ class DocumentViewport(
         }
 
         activeInkTool = tool
+        fingerNavigationInProgress = false
         selecting = false
         scaleInProgress = false
         parent.requestDisallowInterceptTouchEvent(false)
@@ -1165,10 +1227,29 @@ class DocumentViewport(
     private fun handleAnnotationTouch(
         event: MotionEvent
     ): Boolean {
-        val tool = activeInkTool ?: return false
+        val selectedTool = activeInkTool ?: return false
+        val pointerIndex = when (event.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> event.actionIndex
+            else -> StylusInputLayer.stylusPointerIndex(event).takeIf { it >= 0 } ?: 0
+        }
+        val tool = StylusInputLayer.effectiveTool(
+            selectedTool,
+            event,
+            pointerIndex.coerceIn(0, (event.pointerCount - 1).coerceAtLeast(0))
+        )
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (StylusInputLayer.pointerKind(event, event.actionIndex) !in setOf(
+                        StylusInputLayer.PointerKind.STYLUS,
+                        StylusInputLayer.PointerKind.ERASER,
+                        StylusInputLayer.PointerKind.FINGER
+                    )
+                ) {
+                    activeStroke = null
+                    activeStrokePage = -1
+                    return true
+                }
                 selecting = false
                 scaleInProgress = false
                 parent.requestDisallowInterceptTouchEvent(true)
@@ -1204,7 +1285,7 @@ class DocumentViewport(
                         StrokePoint(
                             x = documentX,
                             y = documentY,
-                            pressure = event.pressure.coerceIn(0f, 1f),
+                            pressure = event.getPressure(pointerIndex).coerceIn(0f, 1f),
                             timestampNanos = event.eventTime * 1_000_000L
                         )
                     ),
@@ -1229,84 +1310,37 @@ class DocumentViewport(
                 }
 
                 if (tool == InkTool.ERASER) {
-                    eraseAt(
-                        viewToDocumentX(event.x),
-                        viewToDocumentY(event.y)
-                    )
+                    StylusInputLayer.samples(
+                        event = event,
+                        pointerIndex = pointerIndex.coerceIn(0, (event.pointerCount - 1).coerceAtLeast(0)),
+                        mapX = ::viewToDocumentX,
+                        mapY = ::viewToDocumentY
+                    ).forEach { sample ->
+                        eraseAt(sample.x, sample.y)
+                    }
                     return true
                 }
 
                 val current =
                     activeStroke ?: return true
 
-                val points =
-                    ArrayList<StrokePoint>(
-                        current.points.size +
-                            event.historySize +
-                            1
-                    )
-
-                points.addAll(
-                    current.points
-                )
-
-                for (
-                    historyIndex
-                    in 0 until event.historySize
-                ) {
+                val points = ArrayList<StrokePoint>(current.points.size + event.historySize + 1)
+                points.addAll(current.points)
+                StylusInputLayer.samples(
+                    event = event,
+                    pointerIndex = pointerIndex.coerceIn(0, (event.pointerCount - 1).coerceAtLeast(0)),
+                    mapX = ::viewToDocumentX,
+                    mapY = ::viewToDocumentY
+                ).forEach { sample ->
                     points.add(
                         StrokePoint(
-                            x =
-                                viewToDocumentX(
-                                    event.getHistoricalX(
-                                        0,
-                                        historyIndex
-                                    )
-                                ),
-                            y =
-                                viewToDocumentY(
-                                    event.getHistoricalY(
-                                        0,
-                                        historyIndex
-                                    )
-                                ),
-                            pressure =
-                                event.getHistoricalPressure(
-                                    0,
-                                    historyIndex
-                                ).coerceIn(
-                                    0f,
-                                    1f
-                                ),
-                            timestampNanos =
-                                event.getHistoricalEventTime(
-                                    historyIndex
-                                ) *
-                                    1_000_000L
+                            x = sample.x,
+                            y = sample.y,
+                            pressure = sample.pressure,
+                            timestampNanos = sample.timestampNanos
                         )
                     )
                 }
-
-                points.add(
-                    StrokePoint(
-                        x =
-                            viewToDocumentX(
-                                event.x
-                            ),
-                        y =
-                            viewToDocumentY(
-                                event.y
-                            ),
-                        pressure =
-                            event.pressure.coerceIn(
-                                0f,
-                                1f
-                            ),
-                        timestampNanos =
-                            event.eventTime *
-                                1_000_000L
-                    )
-                )
 
                 activeStroke =
                     current.copy(
@@ -1685,37 +1719,27 @@ class DocumentViewport(
         documentY: Float
     ) {
         val radius = dpFloat(ERASER_RADIUS + ERASER_HIT_PADDING)
-
-        val iterator = strokes.iterator()
+        val replacement = ArrayList<Stroke>(strokes.size)
         var changed = false
 
-        while (iterator.hasNext()) {
-            val stroke = iterator.next()
-
-            if (
-                stroke.points.any { point ->
-                    distanceSquared(
-                        documentX,
-                        documentY,
-                        point.x,
-                        point.y
-                    ) <=
-                        square(
-                            radius +
-                                effectiveStrokeWidth(
-                                    stroke,
-                                    point.pressure
-                                ) / 2f
-                        )
-                }
-            ) {
-                iterator.remove()
+        strokes.forEach { stroke ->
+            val remaining = PartialStrokeEraser.erase(
+                stroke,
+                documentX,
+                documentY,
+                radius
+            )
+            if (remaining.size != 1 || remaining.firstOrNull() !== stroke) {
                 changed = true
             }
+            replacement.addAll(remaining)
         }
 
         if (changed) {
+            strokes.clear()
+            strokes.addAll(replacement)
             invalidate()
+            listener?.onAnnotationsChanged()
         }
     }
 

@@ -1,0 +1,1823 @@
+========== PDF MODULE SOURCE FILES ==========
+document/api/src/main/kotlin/com/smartnotes/document/api/DocumentSource.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/DocumentHandle.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/RenderViewport.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/RenderedPage.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/DocumentSearchHit.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/DocumentEngine.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/PageSize.kt
+document/api/build.gradle.kts
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/OcrEngine.kt
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/OcrResult.kt
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/TestPdfContentProvider.kt
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt
+document/pdf/build.gradle.kts
+document/selection/src/main/kotlin/com/smartnotes/document/selection/SelectionEngine.kt
+document/selection/build.gradle.kts
+core/model/src/main/kotlin/com/smartnotes/core/model/Domain.kt
+core/model/build.gradle.kts
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt
+app/src/main/java/com/smartnotes/documentworkspace/reader/SelectablePdfPageView.kt
+app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt
+app/src/main/java/com/smartnotes/documentworkspace/workspace/SourceAnchorFactory.kt
+app/src/main/java/com/smartnotes/documentworkspace/workspace/WorkspaceView.kt
+app/src/main/java/com/smartnotes/documentworkspace/workspace/ConnectionOverlayView.kt
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt
+app/src/main/java/com/smartnotes/documentworkspace/persistence/ProjectCatalogPersistence.kt
+app/src/main/java/com/smartnotes/documentworkspace/importer/LtprojArchiveImporter.kt
+app/src/main/java/com/smartnotes/documentworkspace/importer/LtprojAnnotationDecoder.kt
+app/src/main/java/com/smartnotes/documentworkspace/importer/LtprojInkStrokeDecoder.kt
+app/src/main/java/com/smartnotes/documentworkspace/importer/LtprojProjectAnnotationRegistry.kt
+app/src/main/java/com/smartnotes/documentworkspace/importer/LtprojNativeWorkspaceRestorer.kt
+app/src/main/java/com/smartnotes/documentworkspace/input/StylusInputLayer.kt
+app/src/main/java/com/smartnotes/documentworkspace/ink/PartialStrokeEraser.kt
+
+========== PDF MODULE BUILD CONFIG ==========
+
+----- document/pdf/build.gradle.kts -----
+plugins {
+    id("com.android.library") version "8.11.0"
+    kotlin("android") version "1.9.22"
+}
+
+android {
+    namespace = "com.smartnotes.document.pdf"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 23
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = false
+    }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
+}
+
+dependencies {
+    implementation(project(":document:api"))
+    implementation(project(":core:model"))
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.1")
+}
+
+----- document/api/build.gradle.kts -----
+plugins {
+    id("com.android.library") version "8.11.0"
+    kotlin("android") version "1.9.22"
+}
+
+android {
+    namespace = "com.smartnotes.document.api"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 21
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = false
+    }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
+}
+
+dependencies {
+    implementation(project(":core:model"))
+}
+
+----- document/selection/build.gradle.kts -----
+plugins {
+    id("com.android.library") version "8.11.0"
+    kotlin("android") version "1.9.22"
+}
+
+android {
+    namespace = "com.smartnotes.document.selection"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 21
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = false
+    }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
+}
+
+dependencies {
+    implementation(project(":core:model"))
+}
+
+----- core/model/build.gradle.kts -----
+plugins {
+    id("com.android.library") version "8.11.0"
+    kotlin("android") version "1.9.22"
+}
+
+android {
+    namespace = "com.smartnotes.core.model"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 21
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = false
+    }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
+}
+
+----- app/build.gradle.kts -----
+
+import java.util.Properties
+import java.io.FileInputStream
+
+plugins {
+    id("com.android.application") version "8.11.0" 
+    kotlin("android") version "1.9.22" 
+     
+}
+
+val keystorePropsFile = rootProject.file("release.properties")
+val keystoreProps = Properties()
+
+if (keystorePropsFile.exists()) {
+    keystoreProps.load(FileInputStream(keystorePropsFile))
+}
+
+val hasValidSigningProps = keystorePropsFile.exists().also { exists ->
+    if (exists) {
+        FileInputStream(keystorePropsFile).use { keystoreProps.load(it) }
+    }
+}.let {
+    listOf("storeFile", "storePassword", 
+            "keyAlias", "keyPassword").all { key ->
+        keystoreProps[key] != null
+    }
+}
+
+
+android {
+    namespace = "com.smartnotes.documentworkspace"
+    compileSdk = 36 
+    
+    // disable linter
+    lint {
+        checkReleaseBuilds = false
+    }
+        
+    signingConfigs {
+        if (hasValidSigningProps) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps["storeFile"] as String)
+                storePassword = keystoreProps["storePassword"] as String
+                keyAlias = keystoreProps["keyAlias"] as String
+                keyPassword = keystoreProps["keyPassword"] as String
+            }
+        }
+    }
+
+    defaultConfig {
+        applicationId = "com.smartnotes.documentworkspace"
+        minSdk = 23 
+        targetSdk = 36  
+        versionCode = 1
+        versionName = "1.0"
+        
+        vectorDrawables { 
+            useSupportLibrary = true
+        }
+    }
+    
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17 
+        targetCompatibility = JavaVersion.VERSION_17 
+    }
+
+    buildTypes {
+        release {
+            if (hasValidSigningProps) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    buildFeatures {
+        viewBinding = true
+        
+    }
+    composeOptions {
+        kotlinCompilerExtensionVersion = "1.5.10"
+    }
+    packaging {
+        resources {
+            resources.excludes.add("/META-INF/{AL2.0,LGPL2.1}")
+            resources.excludes.add("META-INF/kotlinx_coroutines_core.version")
+
+            // The part below is only needed for compose builds.
+            // This packaging block is required to solve interdependency conflicts.
+            // They arise only when using local maven repo, so I suppose online repos have some way of solving such issues.
+
+            // Caused by: com.android.builder.merge.DuplicateRelativeFileException: 4 files found with path 'commonMain/default/linkdata/module' from inputs:
+            // - AndroidIDE\libs_source\gradle\localMvnRepository\androidx\collection\collection\1.4.2\collection-1.4.2.jar
+            // - AndroidIDE\libs_source\gradle\localMvnRepository\androidx\lifecycle\lifecycle-common\2.8.7\lifecycle-common-2.8.7.jar
+            // - AndroidIDE\libs_source\gradle\localMvnRepository\androidx\annotation\annotation\1.8.1\annotation-1.8.1.jar
+            // - AndroidIDE\libs_source\gradle\localMvnRepository\org\jetbrains\kotlinx\kotlinx-coroutines-core\1.7.3\kotlinx-coroutines-core-1.7.3.jar
+            // And some others.
+            resources.pickFirsts.add("nonJvmMain/default/linkdata/package_androidx/0_androidx.knm")
+            resources.pickFirsts.add("nonJvmMain/default/linkdata/root_package/0_.knm")
+            resources.pickFirsts.add("nonJvmMain/default/linkdata/module")
+
+            resources.pickFirsts.add("nativeMain/default/linkdata/root_package/0_.knm")
+            resources.pickFirsts.add("nativeMain/default/linkdata/module")
+
+            resources.pickFirsts.add("commonMain/default/linkdata/root_package/0_.knm")
+            resources.pickFirsts.add("commonMain/default/linkdata/module")
+            resources.pickFirsts.add("commonMain/default/linkdata/package_androidx/0_androidx.knm")
+
+            resources.pickFirsts.add("META-INF/kotlin-project-structure-metadata.json")
+
+            resources.merges.add("commonMain/default/manifest")
+            resources.merges.add("nonJvmMain/default/manifest")
+            resources.merges.add("nativeMain/default/manifest")
+        }
+    }
+    
+    configurations.all {
+        resolutionStrategy {
+            // Force the use of Kotlin stdlib 1.9.22 for all modules
+            force("org.jetbrains.kotlin:kotlin-stdlib:1.9.22")
+            force("org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.22")
+            force("org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.22")
+    
+            // Force specific AndroidX versions to avoid conflicts
+            force("androidx.collection:collection:1.4.2")
+            force("androidx.annotation:annotation:1.8.1")
+            force("androidx.core:core-ktx:1.8.0")
+            force("androidx.lifecycle:lifecycle-runtime-ktx:2.3.1")
+            force("androidx.collection:collection-ktx:1.4.2")
+        }
+    }
+}
+
+tasks.withType<JavaCompile> {
+    options.compilerArgs.add("-Xlint:deprecation")
+}
+
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
+}
+ 
+
+dependencies {
+    implementation(project(":core:model"))
+    implementation(project(":document:pdf"))
+    implementation(project(":document:api"))
+    implementation(project(":document:selection"))
+
+
+    implementation("androidx.startup:startup-runtime:1.1.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.1")
+    implementation("androidx.interpolator:interpolator:1.0.0")
+    implementation("com.google.android.material:material:1.9.0")
+    implementation("androidx.appcompat:appcompat:1.6.1")
+    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+}
+
+========== PDF ENGINE AND OCR REFERENCES ==========
+document/api/src/main/kotlin/com/smartnotes/document/api/DocumentEngine.kt:26:    suspend fun extractText(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:19:import com.smartnotes.document.pdf.ocr.MlKitOcrEngine
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:25:import com.tom_roush.pdfbox.text.TextPosition
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:34:class PdfDocumentEngine(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:41:    private val ocrEngine: OcrEngine = MlKitOcrEngine()
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:194:    override suspend fun extractText(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:201:            PositionedTextExtractor().extract(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:310:                val pageText = PositionedTextExtractor().extract(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:366:            val pageText = PositionedTextExtractor().extract(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:440:    private class PositionedTextExtractor {
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:461:        override fun processTextPosition(text: TextPosition) {
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:511:            text: TextPosition
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:661:    private data class OcrBitmapAndScale(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/OcrEngine.kt:6:interface OcrEngine {
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/OcrResult.kt:5:data class OcrCharacter(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/OcrResult.kt:12:data class OcrLine(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:8:import com.google.mlkit.vision.common.InputImage
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:9:import com.google.mlkit.vision.text.Text
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:10:import com.google.mlkit.vision.text.TextRecognition
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:11:import com.google.mlkit.vision.text.TextRecognizer
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:12:import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:13:import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:14:import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:15:import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:16:import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:25:class MlKitOcrEngine : OcrEngine {
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:28:        const val TAG = "MlKitOcrEngine"
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:54:        val recognizer: TextRecognizer
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:69:                TextRecognizerOptions.DEFAULT_OPTIONS
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:76:                DevanagariTextRecognizerOptions.Builder().build()
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:83:                KoreanTextRecognizerOptions.Builder().build()
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:90:                ChineseTextRecognizerOptions.Builder().build()
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:97:                JapaneseTextRecognizerOptions.Builder().build()
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt:113:        val image = InputImage.fromBitmap(bitmap, 0)
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt:19:class PdfDocumentEngineInstrumentationTest {
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt:51:            val pageText = engine.extractText(handle, 0)
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt:87:                    rendered.bitmap.width
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt:91:                    rendered.bitmap.height
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt:93:                assertFalse(rendered.bitmap.isRecycled)
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt:95:                rendered.bitmap.recycle()
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt:191:        val pageText = engine.extractText(handle, 0)
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt:208:                "BITMAP width=${rendered.bitmap.width} height=${rendered.bitmap.height}"
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt:230:            rendered.bitmap.recycle()
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:2774:        clearRenderedBitmaps()
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:2956:                                  documentEngine.extractText(handle, pageIndex)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:3050:                                          bitmap = renderedPage.bitmap
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:3055:                                      if (!renderedPage.bitmap.isRecycled) {
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:3056:                                          renderedPage.bitmap.recycle()
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:3261:                clearRenderedBitmaps()
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:3368:                                        renderedPage.bitmap
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:3372:                                    !renderedPage.bitmap.isRecycled
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:3374:                                    renderedPage.bitmap.recycle()
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:3395:    private fun clearRenderedBitmaps() {
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:3737:        clearRenderedBitmaps()
+
+========== PDF ENGINE SOURCE ==========
+
+----- document/api/src/main/kotlin/com/smartnotes/document/api/DocumentEngine.kt -----
+package com.smartnotes.document.api
+
+import com.smartnotes.core.model.PageText
+import com.smartnotes.core.model.TextRange
+import com.smartnotes.core.model.TextRect
+
+interface DocumentEngine {
+
+    suspend fun open(source: DocumentSource): DocumentHandle
+
+    suspend fun close(document: DocumentHandle)
+
+    suspend fun pageCount(document: DocumentHandle): Int
+
+    suspend fun pageSizes(
+        document: DocumentHandle
+    ): List<PageSize>
+
+
+    suspend fun render(
+        document: DocumentHandle,
+        pageIndex: Int,
+        viewport: RenderViewport
+    ): RenderedPage
+
+    suspend fun extractText(
+        document: DocumentHandle,
+        pageIndex: Int
+    ): PageText
+
+    suspend fun search(
+        document: DocumentHandle,
+        query: String
+    ): List<DocumentSearchHit>
+
+    suspend fun geometry(
+        document: DocumentHandle,
+        pageIndex: Int,
+        range: TextRange
+    ): List<TextRect>
+}
+
+----- document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt -----
+package com.smartnotes.document.pdf
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import com.smartnotes.core.model.CharacterGeometry
+import com.smartnotes.core.model.PageText
+import com.smartnotes.core.model.TextRange
+import com.smartnotes.core.model.TextRect
+import com.smartnotes.document.api.DocumentEngine
+import com.smartnotes.document.api.DocumentHandle
+import com.smartnotes.document.api.DocumentSearchHit
+import com.smartnotes.document.api.DocumentSource
+import com.smartnotes.document.api.PageSize
+import com.smartnotes.document.api.RenderViewport
+import com.smartnotes.document.api.RenderedPage
+import com.smartnotes.document.pdf.ocr.MlKitOcrEngine
+import com.smartnotes.document.pdf.ocr.OcrEngine
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.font.PDType3Font
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
+import java.io.Closeable
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+class PdfDocumentEngine(
+    context: Context
+) : DocumentEngine {
+
+    private val appContext = context.applicationContext
+    private val documents = ConcurrentHashMap<String, OpenPdfDocument>()
+
+    private val ocrEngine: OcrEngine = MlKitOcrEngine()
+
+    init {
+        PDFBoxResourceLoader.init(appContext)
+    }
+
+    override suspend fun open(source: DocumentSource): DocumentHandle {
+        val uri = Uri.parse(source.uri)
+
+        val descriptor = appContext.contentResolver.openFileDescriptor(uri, "r")
+            ?: throw IOException("Unable to open PDF: ${source.uri}")
+
+        return try {
+            val renderer = PdfRenderer(descriptor)
+
+            try {
+                val inputStream = appContext.contentResolver.openInputStream(uri)
+                    ?: throw IOException("Unable to read PDF: ${source.uri}")
+
+                val pdfDocument = try {
+                    PDDocument.load(inputStream)
+                } finally {
+                    inputStream.close()
+                }
+
+                val handle = DocumentHandle(UUID.randomUUID().toString())
+
+                documents[handle.id] = OpenPdfDocument(
+                    source = source,
+                    renderer = renderer,
+                    pdfDocument = pdfDocument
+                )
+
+                handle
+            } catch (error: Throwable) {
+                renderer.close()
+                throw error
+            }
+        } catch (error: Throwable) {
+            descriptor.close()
+            throw error
+        }
+    }
+
+    override suspend fun close(document: DocumentHandle) {
+        documents.remove(document.id)?.close()
+    }
+
+    override suspend fun pageCount(document: DocumentHandle): Int {
+        return requireDocument(document).useLocked {
+            renderer.pageCount
+        }
+    }
+
+    override suspend fun pageSizes(
+        document: DocumentHandle
+    ): List<PageSize> {
+        return requireDocument(document).useLocked {
+            val count = renderer.pageCount
+            ArrayList<PageSize>(count).apply {
+                for (pageIndex in 0 until count) {
+                    renderer.openPage(pageIndex).use { page ->
+                        add(
+                            PageSize(
+                                pageIndex = pageIndex,
+                                widthPixels = page.width,
+                                heightPixels = page.height
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun render(
+        document: DocumentHandle,
+        pageIndex: Int,
+        viewport: RenderViewport
+    ): RenderedPage {
+        return requireDocument(document).useLocked {
+            checkPageIndex(pageIndex, renderer.pageCount)
+
+            renderer.openPage(pageIndex).use { page ->
+                // Render at the resolution requested by the viewport.
+                // Previously viewport.widthPixels/heightPixels were ignored,
+                // causing the native PDF bitmap to be enlarged on screen.
+                val requestedWidthScale =
+                    viewport.widthPixels.toFloat() /
+                        page.width.toFloat()
+
+                val requestedHeightScale =
+                    viewport.heightPixels.toFloat() /
+                        page.height.toFloat()
+
+                val scale =
+                    max(
+                        viewport.scale,
+                        max(
+                            requestedWidthScale,
+                            requestedHeightScale
+                        )
+                    )
+
+                val width =
+                    max(
+                        1,
+                        (page.width * scale).toInt()
+                    )
+
+                val height =
+                    max(
+                        1,
+                        (page.height * scale).toInt()
+                    )
+
+                val bitmap = Bitmap.createBitmap(
+                    width,
+                    height,
+                    Bitmap.Config.ARGB_8888
+                )
+
+                try {
+                    val matrix = Matrix().apply {
+                        setScale(scale, scale)
+                        postTranslate(
+                            -viewport.offsetX * scale,
+                            -viewport.offsetY * scale
+                        )
+                    }
+
+                    page.render(
+                        bitmap,
+                        null,
+                        matrix,
+                        PdfRenderer.Page.RENDER_MODE_FOR_PRINT
+                    )
+
+                    RenderedPage(
+                        pageIndex = pageIndex,
+                        bitmap = bitmap,
+                        widthPixels = width,
+                        heightPixels = height,
+                        scale = scale
+                    )
+                } catch (error: Throwable) {
+                    bitmap.recycle()
+                    throw error
+                }
+            }
+        }
+    }
+
+    override suspend fun extractText(
+        document: DocumentHandle,
+        pageIndex: Int
+    ): PageText {
+        val nativeText = requireDocument(document).useLocked {
+            checkPageIndex(pageIndex, pdfDocument.numberOfPages)
+
+            PositionedTextExtractor().extract(
+                pdfDocument,
+                pageIndex
+            )
+        }
+
+        if (nativeText.hasUsableText()) {
+            return nativeText
+        }
+
+        val ocrBitmapAndScale = requireDocument(document).useLocked {
+            checkPageIndex(pageIndex, renderer.pageCount)
+
+            renderer.openPage(pageIndex).use { page ->
+                val maxDimension = 2400f
+                val maxScale = 2.5f
+                val minScale = 0.25f
+
+                val safeScale = maxOf(
+                    minScale,
+                    minOf(
+                        maxScale,
+                        maxDimension /
+                            maxOf(
+                                page.width,
+                                page.height
+                            ).toFloat()
+                    )
+                )
+
+                val bitmapWidth = maxOf(
+                    1,
+                    (page.width.toFloat() * safeScale).toInt()
+                )
+
+                val bitmapHeight = maxOf(
+                    1,
+                    (page.height.toFloat() * safeScale).toInt()
+                )
+
+                val bitmap = Bitmap.createBitmap(
+                    bitmapWidth,
+                    bitmapHeight,
+                    Bitmap.Config.ARGB_8888
+                )
+
+                try {
+                    val matrix = Matrix().apply {
+                        setScale(
+                            safeScale,
+                            safeScale
+                        )
+                    }
+
+                    page.render(
+                        bitmap,
+                        null,
+                        matrix,
+                        PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+                    )
+
+                    OcrBitmapAndScale(
+                        bitmap = bitmap,
+                        coordinateScaleX =
+                            bitmap.width.toDouble() /
+                                page.width.toDouble(),
+                        coordinateScaleY =
+                            bitmap.height.toDouble() /
+                                page.height.toDouble()
+                    )
+                } catch (error: Throwable) {
+                    bitmap.recycle()
+                    throw error
+                }
+            }
+        }
+
+        val bitmap = ocrBitmapAndScale.bitmap
+
+        return try {
+            ocrEngine.recognize(
+                bitmap = bitmap,
+                pageIndex = pageIndex,
+                coordinateScaleX =
+                    ocrBitmapAndScale.coordinateScaleX,
+                coordinateScaleY =
+                    ocrBitmapAndScale.coordinateScaleY
+            )
+        } finally {
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    override suspend fun search(
+        document: DocumentHandle,
+        query: String
+    ): List<DocumentSearchHit> {
+        val normalizedQuery = query.trim()
+
+        if (normalizedQuery.isEmpty()) {
+            return emptyList()
+        }
+
+        return requireDocument(document).useLocked {
+            val results = ArrayList<DocumentSearchHit>()
+
+            for (pageIndex in 0 until pdfDocument.numberOfPages) {
+                val pageText = PositionedTextExtractor().extract(
+                    pdfDocument,
+                    pageIndex
+                )
+
+                val sourceText = pageText.text
+                var searchStart = 0
+
+                while (searchStart < sourceText.length) {
+                    val found = sourceText.indexOf(
+                        normalizedQuery,
+                        searchStart,
+                        ignoreCase = true
+                    )
+
+                    if (found < 0) {
+                        break
+                    }
+
+                    val end = found + normalizedQuery.length
+
+                    val range = TextRange(
+                        startCharacter = found,
+                        endCharacter = end
+                    )
+
+                    val rectangles = pageText.characters
+                        .filter { it.characterIndex in found until end }
+                        .map { it.rect }
+                        .mergeAdjacentRects()
+
+                    if (rectangles.isNotEmpty()) {
+                        results += DocumentSearchHit(
+                            pageIndex = pageIndex,
+                            range = range,
+                            text = sourceText.substring(found, end),
+                            rectangles = rectangles
+                        )
+                    }
+
+                    searchStart = max(end, found + 1)
+                }
+            }
+
+            results
+        }
+    }
+
+    override suspend fun geometry(
+        document: DocumentHandle,
+        pageIndex: Int,
+        range: TextRange
+    ): List<TextRect> {
+        return requireDocument(document).useLocked {
+            checkPageIndex(pageIndex, pdfDocument.numberOfPages)
+
+            val pageText = PositionedTextExtractor().extract(
+                pdfDocument,
+                pageIndex
+            )
+
+            require(range.endCharacter <= pageText.text.length) {
+                "Text range exceeds page text length"
+            }
+
+            pageText.characters
+                .filter {
+                    it.characterIndex in range.startCharacter until range.endCharacter
+                }
+                .map { it.rect }
+                .mergeAdjacentRects()
+        }
+    }
+
+    private fun requireDocument(
+        handle: DocumentHandle
+    ): OpenPdfDocument {
+        return documents[handle.id]
+            ?: throw IllegalStateException(
+                "PDF document is not open: ${handle.id}"
+            )
+    }
+
+    private fun checkPageIndex(
+        pageIndex: Int,
+        pageCount: Int
+    ) {
+        require(pageIndex in 0 until pageCount) {
+            "Invalid page index $pageIndex. Page count: $pageCount"
+        }
+    }
+
+    private class OpenPdfDocument(
+        val source: DocumentSource,
+        val renderer: PdfRenderer,
+        val pdfDocument: PDDocument
+    ) : Closeable {
+
+        private val lock = Any()
+        private var closed = false
+
+        fun <T> useLocked(
+            block: OpenPdfDocument.() -> T
+        ): T {
+            synchronized(lock) {
+                check(!closed) {
+                    "PDF document is closed: ${source.displayName}"
+                }
+
+                return block()
+            }
+        }
+
+        override fun close() {
+            synchronized(lock) {
+                if (closed) {
+                    return
+                }
+
+                closed = true
+
+                try {
+                    renderer.close()
+                } finally {
+                    pdfDocument.close()
+                }
+            }
+        }
+    }
+
+    private class PositionedTextExtractor {
+
+        fun extract(
+            document: PDDocument,
+            pageIndex: Int
+        ): PageText {
+            val stripper = CharacterCollector()
+
+            stripper.startPage = pageIndex + 1
+            stripper.endPage = pageIndex + 1
+            stripper.sortByPosition = false
+            stripper.getText(document)
+
+            return stripper.result(pageIndex)
+        }
+    }
+
+    private class CharacterCollector : PDFTextStripper() {
+
+        private val positioned = ArrayList<PositionedCharacter>()
+
+        override fun processTextPosition(text: TextPosition) {
+            val unicode = text.unicode ?: return
+
+            if (unicode.isEmpty()) {
+                return
+            }
+
+            val x = text.xDirAdj
+            val y = text.yDirAdj
+            val width = max(0f, text.widthDirAdj)
+
+            val verticalBounds = fontVerticalBounds(text)
+            val yScale = abs(text.textMatrix.scalingFactorY)
+
+            val rawTop = y - verticalBounds.second * yScale
+            val rawBottom = y - verticalBounds.first * yScale
+
+            val top = min(rawTop, rawBottom)
+            val bottom = max(rawTop, rawBottom)
+
+            var offset = 0
+
+            unicode.codePoints().forEach { codePoint ->
+                val codePointLength = Character.charCount(codePoint)
+
+                val ratioStart =
+                    offset.toFloat() / unicode.length.toFloat()
+
+                val ratioEnd =
+                    (offset + codePointLength).toFloat() /
+                        unicode.length.toFloat()
+
+                val charLeft = x + width * ratioStart
+                val charRight = x + width * ratioEnd
+
+                positioned += PositionedCharacter(
+                    codePoint = codePoint,
+                    rect = TextRect(
+                        left = charLeft.toDouble(),
+                        top = top.toDouble(),
+                        right = charRight.toDouble(),
+                        bottom = bottom.toDouble()
+                    )
+                )
+
+                offset += codePointLength
+            }
+        }
+
+        private fun fontVerticalBounds(
+            text: TextPosition
+        ): Pair<Float, Float> {
+            val font = text.font
+            val boundingBox = font.boundingBox
+
+            val lowerLeftY = boundingBox.lowerLeftY
+            val upperRightY = boundingBox.upperRightY
+
+            if (font is PDType3Font) {
+                val fontMatrix = font.fontMatrix
+
+                val lower =
+                    fontMatrix.transformPoint(
+                        0f,
+                        lowerLeftY
+                    ).y
+
+                val upper =
+                    fontMatrix.transformPoint(
+                        0f,
+                        upperRightY
+                    ).y
+
+                return min(lower, upper) to max(lower, upper)
+            }
+
+            val scale = 1f / 1000f
+
+            val lower = lowerLeftY * scale
+            val upper = upperRightY * scale
+
+            return min(lower, upper) to max(lower, upper)
+        }
+
+
+        fun result(pageIndex: Int): PageText {
+            val ordered = positioned.sortedWith(
+                compareBy<PositionedCharacter> {
+                    it.rect.top
+                }.thenBy {
+                    it.rect.left
+                }
+            )
+
+            val text = StringBuilder()
+            val characters = ArrayList<CharacterGeometry>()
+
+            var previous: PositionedCharacter? = null
+
+            ordered.forEach { current ->
+                val previousCharacter = previous
+
+                if (previousCharacter != null) {
+                    val verticalDistance =
+                        abs(
+                            current.rect.top -
+                                previousCharacter.rect.top
+                        )
+
+                    val previousHeight =
+                        previousCharacter.rect.height
+
+                    val sameLine =
+                        verticalDistance <= previousHeight * 0.5
+
+                    if (!sameLine) {
+                        val characterIndex = text.length
+
+                        text.append('\n')
+
+                        characters += CharacterGeometry(
+                            characterIndex = characterIndex,
+                            codePoint = '\n'.code,
+                            rect = TextRect(
+                                left = previousCharacter.rect.left,
+                                top = previousCharacter.rect.bottom,
+                                right = previousCharacter.rect.left,
+                                bottom = previousCharacter.rect.bottom
+                            )
+                        )
+                    } else {
+                        val horizontalGap =
+                            current.rect.left -
+                                previousCharacter.rect.right
+
+                        val estimatedSpace =
+                            max(
+                                previousCharacter.rect.height * 0.20,
+                                1.0
+                            )
+
+                        if (horizontalGap > estimatedSpace) {
+                            val characterIndex = text.length
+
+                            text.append(' ')
+
+                            characters += CharacterGeometry(
+                                characterIndex = characterIndex,
+                                codePoint = ' '.code,
+                                rect = TextRect(
+                                    left = previousCharacter.rect.right,
+                                    top = previousCharacter.rect.top,
+                                    right = max(previousCharacter.rect.right, current.rect.left),
+                                    bottom = previousCharacter.rect.bottom
+                                )
+                            )
+                        }
+                    }
+                }
+
+                val characterIndex = text.length
+
+                text.appendCodePoint(current.codePoint)
+
+                val codePointLength =
+                    Character.charCount(current.codePoint)
+
+                characters += CharacterGeometry(
+                    characterIndex = characterIndex,
+                    codePoint = current.codePoint,
+                    rect = current.rect
+                )
+
+                for (continuation in 1 until codePointLength) {
+                    characters += CharacterGeometry(
+                        characterIndex = characterIndex + continuation,
+                        codePoint = current.codePoint,
+                        rect = current.rect
+                    )
+                }
+
+                previous = current
+            }
+
+            check(characters.size == text.length) {
+                "Character geometry map mismatch: characters=${characters.size}, textLength=${text.length}"
+            }
+
+            return PageText(
+                pageIndex = pageIndex,
+                text = text.toString(),
+                characters = characters
+            )
+        }
+    }
+    private data class PositionedCharacter(
+        val codePoint: Int,
+        val rect: TextRect
+    )
+
+    private data class OcrBitmapAndScale(
+        val bitmap: Bitmap,
+        val coordinateScaleX: Double,
+        val coordinateScaleY: Double
+    )
+}
+
+private fun PageText.hasUsableText(): Boolean {
+    return characters.any { character ->
+        character.codePoint != ' '.code &&
+            character.codePoint != '\n'.code &&
+            !Character.isWhitespace(character.codePoint)
+    }
+}
+
+private fun List<TextRect>.mergeAdjacentRects(): List<TextRect> {
+    if (isEmpty()) {
+        return emptyList()
+    }
+
+    val sorted = sortedWith(
+        compareBy<TextRect> { it.top }
+            .thenBy { it.left }
+    )
+
+    val result = ArrayList<TextRect>()
+
+    sorted.forEach { current ->
+        val previous = result.lastOrNull()
+
+        if (previous == null) {
+            result += current
+            return@forEach
+        }
+
+        val sameLine =
+            abs(current.top - previous.top) <=
+                max(previous.height, current.height) * 0.5
+
+        val touching =
+            current.left <= previous.right + 1.5
+
+        if (sameLine && touching) {
+            result[result.lastIndex] = TextRect(
+                left = minOf(previous.left, current.left),
+                top = minOf(previous.top, current.top),
+                right = maxOf(previous.right, current.right),
+                bottom = maxOf(previous.bottom, current.bottom)
+            )
+        } else {
+            result += current
+        }
+    }
+
+    return result
+}
+
+----- document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt -----
+package com.smartnotes.document.pdf
+
+import android.content.Context
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.smartnotes.core.model.TextRange
+import com.smartnotes.document.api.DocumentSource
+import com.smartnotes.document.api.RenderViewport
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PdfDocumentEngineInstrumentationTest {
+
+    private val instrumentation =
+        InstrumentationRegistry.getInstrumentation()
+
+    private val context: Context
+        get() = instrumentation.targetContext
+
+    private val pdfUri: Uri =
+        Uri.parse(
+            "content://com.smartnotes.document.pdf.test.provider/27558027250035.pdf"
+        )
+
+    @Test
+    fun realPdf_documentLifecycleAndExtractionWork() = runBlocking {
+        val engine = PdfDocumentEngine(context)
+
+        val handle = engine.open(
+            DocumentSource(
+                uri = pdfUri.toString(),
+                displayName = "27558027250035.pdf"
+            )
+        )
+
+        try {
+            val pageCount = engine.pageCount(handle)
+
+            assertTrue(
+                "PDF must contain at least one page",
+                pageCount > 0
+            )
+
+            val pageText = engine.extractText(handle, 0)
+
+            assertEquals(0, pageText.pageIndex)
+            assertFalse(
+                "First page must contain extractable text",
+                pageText.text.isBlank()
+            )
+
+            assertEquals(
+                pageText.text.length,
+                pageText.characters.size
+            )
+
+            assertTrue(
+                "Character indices must cover the page text",
+                pageText.characters.withIndex().all { (index, character) ->
+                    character.characterIndex == index
+                }
+            )
+
+            val rendered = engine.render(
+                document = handle,
+                pageIndex = 0,
+                viewport = RenderViewport(
+                    widthPixels = 1200,
+                    heightPixels = 1600,
+                    scale = 1.0f
+                )
+            )
+
+            try {
+                assertEquals(0, rendered.pageIndex)
+                assertTrue(rendered.widthPixels > 0)
+                assertTrue(rendered.heightPixels > 0)
+                assertEquals(
+                    rendered.widthPixels,
+                    rendered.bitmap.width
+                )
+                assertEquals(
+                    rendered.heightPixels,
+                    rendered.bitmap.height
+                )
+                assertFalse(rendered.bitmap.isRecycled)
+            } finally {
+                rendered.bitmap.recycle()
+            }
+
+            val firstCharacter = pageText.characters.first()
+
+            val range = TextRange(
+                startCharacter = firstCharacter.characterIndex,
+                endCharacter = firstCharacter.characterIndex + 1
+            )
+
+            val geometry = engine.geometry(
+                document = handle,
+                pageIndex = 0,
+                range = range
+            )
+
+            assertFalse(
+                "First extracted character must have geometry",
+                geometry.isEmpty()
+            )
+
+            geometry.forEach { rect ->
+                assertTrue(rect.left <= rect.right)
+                assertTrue(rect.top <= rect.bottom)
+                assertTrue(rect.width > 0.0)
+                assertTrue(rect.height > 0.0)
+            }
+
+            val query = pageText.text
+                .lineSequence()
+                .map { it.trim() }
+                .firstOrNull { it.length >= 3 }
+                ?: pageText.text.take(3)
+
+            if (query.isNotBlank()) {
+                val results = engine.search(handle, query)
+
+                assertFalse(
+                    "Search should find text extracted from the same PDF",
+                    results.isEmpty()
+                )
+
+                val firstResult = results.first()
+
+                assertEquals(
+                    query.length,
+                    firstResult.range.length
+                )
+
+                assertNotNull(firstResult.text)
+                assertFalse(firstResult.rectangles.isEmpty())
+            }
+        } finally {
+            engine.close(handle)
+        }
+    }
+
+    @Test
+    fun closedDocumentCannotBeUsed() = runBlocking {
+        val engine = PdfDocumentEngine(context)
+
+        val handle = engine.open(
+            DocumentSource(
+                uri = pdfUri.toString(),
+                displayName = "27558027250035.pdf"
+            )
+        )
+
+        engine.close(handle)
+
+        var failed = false
+
+        try {
+            engine.pageCount(handle)
+        } catch (error: IllegalStateException) {
+            failed = true
+        }
+
+        assertTrue(
+            "Using a closed document handle must fail",
+            failed
+        )
+    }
+
+@Test
+fun geometryDiagnostics() = runBlocking {
+    val engine = PdfDocumentEngine(context)
+
+    val handle = engine.open(
+        DocumentSource(
+            uri = pdfUri.toString(),
+            displayName = "27558027250035.pdf"
+        )
+    )
+
+    try {
+        val pageText = engine.extractText(handle, 0)
+
+        val rendered = engine.render(
+            document = handle,
+            pageIndex = 0,
+            viewport = RenderViewport(
+                widthPixels = 1200,
+                heightPixels = 1600,
+                scale = 1.0f
+            )
+        )
+
+        try {
+            val first = pageText.characters.first()
+
+            android.util.Log.i(
+                "DocumentWorkspaceGeometry",
+                "BITMAP width=${rendered.bitmap.width} height=${rendered.bitmap.height}"
+            )
+
+            android.util.Log.i(
+                "DocumentWorkspaceGeometry",
+                "FIRST rect left=${first.rect.left} top=${first.rect.top} " +
+                    "right=${first.rect.right} bottom=${first.rect.bottom} " +
+                    "width=${first.rect.width} height=${first.rect.height}"
+            )
+
+            android.util.Log.i(
+                "DocumentWorkspaceGeometry",
+                "FIRST characterIndex=${first.characterIndex} " +
+                    "codePoint=${first.codePoint} " +
+                    "text=${pageText.text.take(80)}"
+            )
+
+            assertTrue(
+                "Diagnostic geometry must exist",
+                pageText.characters.isNotEmpty()
+            )
+        } finally {
+            rendered.bitmap.recycle()
+        }
+    } finally {
+        engine.close(handle)
+    }
+}
+
+}
+
+========== PDF MODULE FILE TREE ==========
+document/api/build.gradle.kts
+document/api/build/intermediates/incremental/mergeDebugShaders/merger.xml
+document/api/build/intermediates/incremental/mergeDebugAssets/merger.xml
+document/api/build/intermediates/incremental/mergeDebugJniLibFolders/merger.xml
+document/api/build/outputs/logs/manifest-merger-debug-report.txt
+document/api/build/kotlin/compileDebugKotlin/classpath-snapshot/shrunk-classpath-snapshot.bin
+document/api/build/kotlin/compileDebugKotlin/cacheable/last-build.bin
+document/api/build/.transforms/a986c6b545f050ea37d3cb428dd39049/results.bin
+document/api/build/.transforms/0849d366c314a25a51cba97a02041779/results.bin
+document/pdf/src/androidTest/assets/27558027250035.pdf
+document/pdf/src/androidTest/AndroidManifest.xml
+document/pdf/build.gradle.kts
+document/pdf/build/intermediates/incremental/mergeDebugShaders/merger.xml
+document/pdf/build/intermediates/incremental/mergeDebugAssets/merger.xml
+document/pdf/build/intermediates/incremental/mergeDebugJniLibFolders/merger.xml
+document/pdf/build/outputs/logs/manifest-merger-debug-report.txt
+document/pdf/build/kotlin/compileDebugKotlin/classpath-snapshot/shrunk-classpath-snapshot.bin
+document/pdf/build/kotlin/compileDebugKotlin/cacheable/last-build.bin
+document/pdf/build/.transforms/29ebb7a1a17abc9809c320df26759120/results.bin
+document/pdf/build/.transforms/7a2858328c7be62a67debd913888f7d4/results.bin
+document/selection/build.gradle.kts
+document/selection/build/intermediates/incremental/mergeDebugShaders/merger.xml
+document/selection/build/intermediates/incremental/mergeDebugAssets/merger.xml
+document/selection/build/intermediates/incremental/mergeDebugJniLibFolders/merger.xml
+document/selection/build/outputs/logs/manifest-merger-debug-report.txt
+document/selection/build/kotlin/compileDebugKotlin/classpath-snapshot/shrunk-classpath-snapshot.bin
+document/selection/build/kotlin/compileDebugKotlin/cacheable/last-build.bin
+document/selection/build/.transforms/db9914403becdcd0b63178e0b1046170/results.bin
+document/selection/build/.transforms/260b1979cd6a422c3b1c016cc93096b4/results.bin
+
+========== OCR JOB AND DOCUMENT SWITCHING ==========
+            false
+
+        currentSelection = null
+        updateExcerptActionAvailability()
+
+        progressBar.visibility =
+            ProgressBar.VISIBLE
+
+        statusText.text =
+            "Opening PDF…"
+
+        currentSelection =
+            null
+
+        // Do not clear persisted data while attempting to open a PDF.
+        // A successful load will save the new active state. If loading fails,
+        // the last successfully saved state remains available for recovery.
+        currentSourceUri =
+            uri.toString()
+
+        currentDisplayName =
+            restoreState?.displayName
+                ?: resolveDisplayName(uri)
+
+        currentProjectId =
+            projectId
+                ?: restoreState?.projectId
+                ?: ProjectId.new()
+
+        currentDocumentId =
+            documentId
+                ?: restoreState?.documentId
+                ?: DocumentId.new()
+
+        workspaceView.clearObjects()
+        workspaceView.resetCamera()
+
+        workspaceConnections.clear()
+        connectionOverlay.setConnections(
+            emptyList()
+        )
+
+        documentViewport.clearPages()
+
+        clearRenderedBitmaps()
+
+        activityScope.launch {
+            var openedHandle:
+                DocumentHandle? = null
+
+            try {
+                documentHandle?.let {
+                    previousHandle ->
+                    withContext(
+                        Dispatchers.IO
+                    ) {
+                        documentEngine.close(
+                            previousHandle
+                        )
+                    }
+                }
+
+                documentHandle =
+                    null
+
+                val result =
+                    withContext(
+                        Dispatchers.IO
+                    ) {
+                        val handle =
+                            documentEngine.open(
+                                DocumentSource(
+                                    uri =
+                                        uri.toString(),
+                                    displayName =
+                                        resolveDisplayName(
+                                            uri
+                                        )
+                                )
+                            )
+
+                        openedHandle =
+                            handle
+
+                        val pageCount =
+                            documentEngine.pageCount(
+                                handle
+                            )
+
+                        require(
+                            pageCount > 0
+                        ) {
+                            "The selected PDF contains no pages."
+                        }
+
+                        handle to pageCount
+                    }
+
+                documentHandle =
+                    result.first
+
+                openedHandle =
+                    null
+
+                val handle =
+                    result.first
+
+                val pageCount =
+                    result.second
+
+                  documentRenderJob?.cancel()
+                  documentRenderJob = null
+
+                  loadedPageCount = pageCount
+                  renderedPageIndex = -1
+
+                  statusText.text =
+                      "Preparing $pageCount pages…"
+
+                  val pageSizes =
+                      withContext(
+                          Dispatchers.IO
+                      ) {
+                          documentEngine.pageSizes(
+                              handle
+                          )
+                      }
+
+                  require(
+                      pageSizes.size == pageCount
+                  ) {
+                      "PDF page-size metadata is inconsistent."
+                  }
+
+
+                  // Cancel work belonging to the previously opened document.
+                  documentTextJob?.cancel()
+                  documentTextJob = null
+
+                  documentRenderJob?.cancel()
+                  documentRenderJob = null
+
+                  loadedPageCount = pageCount
+                  renderedPageIndex = -1
+
+                  statusText.text = "Preparing $pageCount pages…"
+
+                  // Install page geometry immediately, with empty text.
+                  // OCR must not block the first visible page.
+                  pageTexts.clear()
+
+                  repeat(pageCount) { pageIndex ->
+                      pageTexts += com.smartnotes.core.model.PageText(
+                          pageIndex = pageIndex,
+                          text = "",
+                          characters = emptyList()
+                      )
+                  }
+
+                  val pages = pageSizes.map { pageSize ->
+                      DocumentViewport.Page(
+                          widthPixels = pageSize.widthPixels,
+                          heightPixels = pageSize.heightPixels,
+                          text = pageTexts[pageSize.pageIndex],
+                          bitmap = null
+                      )
+                  }
+
+                  documentViewport.setPages(pages)
+
+                  statusText.text = "Rendering page 1 of $pageCount…"
+
+                  val firstPageBitmap = withContext(Dispatchers.IO) {
+                      documentEngine.render(
+                          handle,
+                          0,
+                          RenderViewport(
+                              widthPixels = RENDER_WIDTH_PIXELS,
+                              heightPixels = RENDER_HEIGHT_PIXELS,
+                              scale = 1.0f
+                          )
+                      ).bitmap
+                  }
+
+                  if (documentHandle != handle) {
+                      if (!firstPageBitmap.isRecycled) {
+                          firstPageBitmap.recycle()
+                      }
+                      return@launch
+                  }
+
+                  documentViewport.setPageBitmap(
+                      pageIndex = 0,
+                      bitmap = firstPageBitmap
+                  )
+
+                  renderedPageIndex = 0
+                  openButton.isEnabled = true
+                  progressBar.visibility = ProgressBar.GONE
+
+                  statusText.text =
+                      "Page 1 of $pageCount • Text extraction pending"
+
+                  android.util.Log.i(
+                      "DocumentWorkspace",
+                      "PDF_FIRST_PAGE_READY pages=$pageCount"
+                  )
+
+                  // Extract text after the first page has become visible.
+                  // Text updates do not replace pages or recycle bitmaps.
+                  documentTextJob = activityScope.launch(Dispatchers.IO) {
+                      try {
+                          for (pageIndex in 0 until pageCount) {
+                              if (!isActive || documentHandle != handle) {
+                                  break
+                              }
+
+                              withContext(Dispatchers.Main.immediate) {
+                                  if (documentHandle == handle) {
+                                      statusText.text =
+                                          "Reading text: page " +
+                                          "${pageIndex + 1} of $pageCount…"
+                                  }
+                              }
+
+                              val extractedText =
+                                  documentEngine.extractText(handle, pageIndex)
+
+                              if (!isActive || documentHandle != handle) {
+                                  break
+                              }
+
+                              withContext(Dispatchers.Main.immediate) {
+                                  if (
+                                      documentHandle == handle &&
+                                      pageIndex in pageTexts.indices
+                                  ) {
+                                      pageTexts[pageIndex] = extractedText
+
+                                      documentViewport.setPageText(
+                                          pageIndex = pageIndex,
+                                          pageText = extractedText
+                                      )
+
+                                      android.util.Log.i(
+                                          "DocumentWorkspace",
+                                          "PAGE_TEXT_READY page=$pageIndex " +
+                                          "textLength=${extractedText.text.length} " +
+                                          "characters=${extractedText.characters.size}"
+                                      )
+                                  }
+                              }
+                          }
+
+                          withContext(Dispatchers.Main.immediate) {
+                              if (documentHandle == handle) {
+                                  val totalCharacters =
+                                      pageTexts.sumOf { it.text.length }
+
+                                  statusText.text =
+                                      "Text extraction complete • " +
+                                      "$totalCharacters text chars"
+
+                                  android.util.Log.i(
+                                      "DocumentWorkspace",
+                                      "PDF_TEXT_EXTRACTION_COMPLETE " +
+                                      "pages=$pageCount " +
+                                      "characters=$totalCharacters"
+                                  )
+                              }
+                          }
+                      } catch (cancelled: CancellationException) {
+                          android.util.Log.i(
+                              "DocumentWorkspace",
+                              "PDF_TEXT_EXTRACTION_CANCELLED"
+                          )
+                          throw cancelled
+                      } catch (textError: Exception) {
+                          android.util.Log.e(
+                              "DocumentWorkspace",
+                              "PDF_TEXT_EXTRACTION_FAILED",
+                              textError
+                          )
+
+                          withContext(Dispatchers.Main.immediate) {
+                              if (documentHandle == handle) {
+                                  statusText.text =
+                                      "PDF opened; text extraction failed. " +
+                                      "Check the log."
+                              }
+                          }
+                      }
+                  }
+
+                  // Render the remaining pages independently of OCR.
+                  documentRenderJob = activityScope.launch(Dispatchers.IO) {
+                      try {
+                          for (pageIndex in 1 until pageCount) {
+                              if (!isActive || documentHandle != handle) {
+                                  break
+                              }
+
+                              val renderedPage = documentEngine.render(
+                                  handle,
+                                  pageIndex,
+                                  RenderViewport(
+                                      widthPixels = RENDER_WIDTH_PIXELS,
+                                      heightPixels = RENDER_HEIGHT_PIXELS,
+                                      scale = 1.0f
+                                  )
+                              )
+
+                              withContext(Dispatchers.Main.immediate) {
+                                  if (
+                                      documentHandle == handle &&
+                                      pageIndex < loadedPageCount &&
+                                      documentViewport.currentZoom() <= 1.05f
+                                  ) {
+                                      documentViewport.setPageBitmap(
+                                          pageIndex = pageIndex,
+                                          bitmap = renderedPage.bitmap
+                                      )
+
+                                      renderedPageIndex = pageIndex
+                                  } else {
+                                      if (!renderedPage.bitmap.isRecycled) {
+                                          renderedPage.bitmap.recycle()
+                                      }
+                                  }
+                              }
+                          }
+
+                          android.util.Log.i(
+                              "DocumentWorkspace",
+                              "PDF_BACKGROUND_RENDER_COMPLETE pages=$pageCount"
+                          )
+
+========== DOCUMENT CLEANUP ==========
+                            } else {
+                                if (
+                                    !renderedPage.bitmap.isRecycled
+                                ) {
+                                    renderedPage.bitmap.recycle()
+                                }
+                            }
+                        }
+                    }
+                } catch (
+                    error: CancellationException
+                ) {
+                    throw error
+                } catch (
+                    error: Throwable
+                ) {
+                    android.util.Log.e(
+                        "DocumentWorkspace",
+                        "HIGH_RESOLUTION_PDF_RENDER_FAILED",
+                        error
+                    )
+                }
+            }
+    }
+
+    private fun clearRenderedBitmaps() {
+        documentRenderJob?.cancel()
+        documentRenderJob = null
+
+        documentTextJob?.cancel()
+        documentTextJob = null
+
+        highResolutionRenderJob?.cancel()
+        highResolutionRenderJob = null
+
+        loadedPageCount = 0
+        renderedPageIndex = -1
+
+        pageTexts.clear()
+    }
+
+    private fun resolveDisplayName(
+        uri: Uri
+    ): String {
+        val projection =
+            arrayOf(
+                android.provider.OpenableColumns
+                    .DISPLAY_NAME
+            )
+
+        contentResolver.query(
+            uri,
+            projection,
+            null,
+            null,
+            null
+        )?.use {
+            cursor ->
+            if (
+                cursor.moveToFirst()
+            ) {

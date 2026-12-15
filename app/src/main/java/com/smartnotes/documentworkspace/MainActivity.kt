@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PointF
 import android.net.Uri
+import androidx.core.content.FileProvider
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -17,6 +18,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.PopupWindow
 import com.smartnotes.core.model.AnnotationSpace
@@ -39,10 +41,15 @@ import com.smartnotes.document.pdf.PdfDocumentEngine
 import com.smartnotes.document.selection.SelectionResult
 import com.smartnotes.documentworkspace.reader.DocumentViewport
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceState
+import com.smartnotes.documentworkspace.persistence.PersistedNamedWorkspace
 import com.smartnotes.documentworkspace.persistence.PersistedDocumentStroke
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceConnection
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceStroke
 import com.smartnotes.documentworkspace.persistence.WorkspacePersistence
+import com.smartnotes.documentworkspace.persistence.ProjectCatalogPersistence
+import com.smartnotes.documentworkspace.importer.LtprojArchiveImporter
+import com.smartnotes.documentworkspace.importer.LtprojProjectAnnotationRegistry
+import com.smartnotes.documentworkspace.importer.LtprojNativeWorkspaceRestorer
 import com.smartnotes.documentworkspace.workspace.ConnectionOverlayView
 import com.smartnotes.documentworkspace.workspace.SourceAnchorFactory
 import com.smartnotes.documentworkspace.workspace.WorkspaceView
@@ -52,6 +59,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,8 +68,14 @@ class MainActivity : Activity() {
 
     companion object {
         private const val OPEN_DOCUMENT_REQUEST_CODE = 1001
-        private const val RENDER_WIDTH_PIXELS = 1600
-        private const val RENDER_HEIGHT_PIXELS = 2200
+        // Render PDFs at approximately 2x the maximum on-screen page size.
+        // This prevents native-resolution PDF bitmaps from becoming soft
+        // when the document viewport scales them.
+        private const val RENDER_WIDTH_PIXELS = 1200
+        private const val RENDER_HEIGHT_PIXELS = 1600
+
+        private const val MAX_HIGH_RES_RENDER_SCALE = 2.25f
+        private const val HIGH_RES_RENDER_DEBOUNCE_MS = 180L
     }
 
     private val activityScope =
@@ -73,6 +88,12 @@ class MainActivity : Activity() {
 
     private lateinit var statusText: TextView
     private lateinit var openButton: Button
+    private lateinit var projectsButton: Button
+    private lateinit var workspaceRoot: LinearLayout
+    private var pendingProjectId: ProjectId? = null
+    private var selectedCatalogProject: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject? = null
+    private enum class AppScreen { PROJECT_LIBRARY, PROJECT_DOCUMENTS, WORKSPACE }
+    private var currentScreen = AppScreen.PROJECT_LIBRARY
     private lateinit var addExcerptButton: Button
     private lateinit var selectToolButton: Button
     private lateinit var penToolButton: Button
@@ -94,6 +115,9 @@ class MainActivity : Activity() {
     private var documentHandle: DocumentHandle? = null
 
     private var documentRenderJob: Job? = null
+    private var documentTextJob: Job? = null
+
+    private var highResolutionRenderJob: Job? = null
 
     private var loadedPageCount: Int = 0
 
@@ -107,6 +131,8 @@ class MainActivity : Activity() {
 
     private var currentProjectId:
         ProjectId? = null
+
+    private var currentWorkspaceId: String? = null
 
     private var currentDocumentId:
         DocumentId? = null
@@ -126,6 +152,10 @@ class MainActivity : Activity() {
         WorkspacePersistence(applicationContext)
     }
 
+    private val projectCatalogPersistence by lazy {
+        ProjectCatalogPersistence(applicationContext)
+    }
+
     private val workspaceConnections =
         ArrayList<WorkspaceConnection>()
 
@@ -138,35 +168,36 @@ class MainActivity : Activity() {
     override fun onCreate(
         savedInstanceState: Bundle?
     ) {
-        super.onCreate(
-            savedInstanceState
-        )
+        super.onCreate(savedInstanceState)
 
         buildReaderUi()
+        showProjectLibrary()
+    }
 
-        val persistedState =
-            workspacePersistence.load()
+    @Deprecated("Use OnBackPressedDispatcher when migrating navigation.")
+    override fun onBackPressed() {
+        when (currentScreen) {
+            AppScreen.WORKSPACE -> {
+                saveWorkspaceState()
 
-        if (persistedState != null) {
-            try {
-                loadPdf(
-                    uri = Uri.parse(
-                        persistedState.sourceUri
-                    ),
-                    restoreState = persistedState
-                )
-            } catch (error: Throwable) {
-                android.util.Log.e(
-                    "DocumentWorkspace",
-                    "PERSISTED_WORKSPACE_RESTORE_START_FAILED",
-                    error
-                )
+                // Saving the workspace updates the project catalog. Reload
+                // the project so newly added PDFs appear in its document list.
+                val previousProjectId = selectedCatalogProject?.id
+                val refreshedProject =
+                    previousProjectId?.let { id ->
+                        projectCatalogPersistence.listProjects()
+                            ?.firstOrNull { it.id == id }
+                    }
 
-                workspacePersistence.clear()
-
-                statusText.text =
-                    "Saved workspace could not be restored."
+                selectedCatalogProject = refreshedProject
+                if (refreshedProject != null) {
+                    showProjectDocuments(refreshedProject)
+                } else {
+                    showProjectLibrary()
+                }
             }
+            AppScreen.PROJECT_DOCUMENTS -> showProjectLibrary()
+            AppScreen.PROJECT_LIBRARY -> super.onBackPressed()
         }
     }
 
@@ -176,25 +207,20 @@ class MainActivity : Activity() {
                 orientation =
                     LinearLayout.VERTICAL
 
-                setBackgroundColor(
-                    Color.WHITE
-                )
+                setBackgroundColor(screenBackgroundColor())
             }
 
         val toolbar =
             LinearLayout(this).apply {
-                orientation =
-                    LinearLayout.HORIZONTAL
-
-                gravity =
-                    Gravity.CENTER_VERTICAL
-
-                setPadding(
-                    dp(16),
-                    dp(12),
-                    dp(16),
-                    dp(8)
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    0
                 )
+                elevation = dp(2).toFloat()
             }
 
         val title =
@@ -205,8 +231,10 @@ class MainActivity : Activity() {
                 textSize =
                     24f
 
-                setTextColor(
-                    Color.BLACK
+                setTextColor(screenTextColor())
+                typeface = android.graphics.Typeface.create(
+                    "sans-serif",
+                    android.graphics.Typeface.BOLD
                 )
 
                 layoutParams =
@@ -215,6 +243,14 @@ class MainActivity : Activity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         1f
                     )
+            }
+
+        projectsButton =
+            Button(this).apply {
+                text = "PROJECTS"
+                setOnClickListener {
+                    showProjectLibrary()
+                }
             }
 
         openButton =
@@ -228,6 +264,7 @@ class MainActivity : Activity() {
             }
 
         toolbar.addView(title)
+        toolbar.addView(projectsButton)
         toolbar.addView(openButton)
 
         statusText =
@@ -238,9 +275,7 @@ class MainActivity : Activity() {
                 textSize =
                     16f
 
-                setTextColor(
-                    Color.DKGRAY
-                )
+                setTextColor(screenSecondaryTextColor())
 
                 setPadding(
                     dp(16),
@@ -256,6 +291,10 @@ class MainActivity : Activity() {
                     "ADD TO WORKSPACE"
 
                 isEnabled = false
+                visibility = android.view.View.GONE
+                text = "Add to Workspace"
+                isAllCaps = false
+                contentDescription = "Add selected PDF text to workspace"
 
                 setOnClickListener {
                     createExcerptFromSelection()
@@ -418,8 +457,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                     currentSelection =
                         selection
 
-                    addExcerptButton.isEnabled =
-                        currentDocumentId != null
+                    updateExcerptActionAvailability()
 
                     android.util.Log.i(
                         "DocumentWorkspace",
@@ -435,8 +473,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                     currentSelection =
                         null
 
-                    addExcerptButton.isEnabled =
-                        false
+                    updateExcerptActionAvailability()
                 }
 
                 override fun onAnnotationsChanged() {
@@ -449,6 +486,7 @@ documentViewport.setInkTool(InkTool.ERASER)
 
                 override fun onViewportChanged() {
                     connectionOverlay.invalidate()
+                    scheduleHighResolutionPdfRender()
                 }
             }
         )
@@ -506,6 +544,10 @@ documentViewport.setInkTool(InkTool.ERASER)
             R.drawable.ic_excerpt,
             "Add excerpt to workspace"
         )
+        addExcerptButton.text = "Add to Workspace"
+        addExcerptButton.isAllCaps = false
+        addExcerptButton.contentDescription =
+            "Add selected PDF text to workspace"
 
         styleToolbarIcon(
             selectToolButton,
@@ -569,28 +611,11 @@ documentViewport.setInkTool(InkTool.ERASER)
                     dp(5)
                 )
 
-                background =
-                    android.graphics.drawable.GradientDrawable().apply {
-                        shape =
-                            android.graphics.drawable.GradientDrawable.RECTANGLE
-                        cornerRadius = dp(28).toFloat()
-                        setColor(
-                            Color.argb(
-                                245,
-                                250,
-                                250,
-                                250
-                            )
-                        )
-                        setStroke(
-                            dp(1),
-                            Color.rgb(
-                                224,
-                                224,
-                                224
-                            )
-                        )
-                    }
+                background = roundedSurface(
+                    screenElevatedSurfaceColor(),
+                    screenBorderColor(),
+                    22
+                )
 
                 elevation =
                     dp(8).toFloat()
@@ -867,9 +892,9 @@ documentViewport.setInkTool(InkTool.ERASER)
                 textSize =
                     13f
 
-                setTextColor(
-                    Color.DKGRAY
-                )
+                setTextColor(screenSecondaryTextColor())
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                letterSpacing = 0.08f
 
                 setPadding(
                     dp(12),
@@ -878,6 +903,9 @@ documentViewport.setInkTool(InkTool.ERASER)
                     dp(6)
                 )
             }
+
+        workspaceLabel.text = "WORKSPACE  •  TAP TO SWITCH"
+        workspaceLabel.setOnClickListener { showWorkspacePicker() }
 
         val workspacePane =
             LinearLayout(this).apply {
@@ -978,7 +1006,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             )
         )
 
-        setContentView(root)
+        workspaceRoot = root
     }
 
     private fun pointInView(
@@ -1350,8 +1378,17 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
 
             is WorkspaceConnectionEndpoint.WorkspaceInk -> {
-                statusText.text =
-                    "Connected handwritten ink is not yet navigable."
+                if (
+                    workspaceView.focusWorkspaceInk(
+                        target.strokeId
+                    )
+                ) {
+                    statusText.text =
+                        "Connected handwritten ink selected."
+                } else {
+                    statusText.text =
+                        "Connected handwritten ink is unavailable."
+                }
             }
 
             is WorkspaceConnectionEndpoint.DocumentSource -> {
@@ -1587,6 +1624,33 @@ documentViewport.setInkTool(InkTool.ERASER)
         )
     }
 
+    private fun updateExcerptActionAvailability() {
+        val hasSelection =
+            currentSelection != null &&
+                currentDocumentId != null &&
+                currentProjectId != null &&
+                currentScreen == AppScreen.WORKSPACE
+
+        addExcerptButton.isEnabled = hasSelection
+        addExcerptButton.visibility =
+            if (hasSelection) {
+                android.view.View.VISIBLE
+            } else {
+                android.view.View.GONE
+            }
+
+        addExcerptButton.layoutParams =
+            addExcerptButton.layoutParams?.also { params ->
+                params.width =
+                    if (hasSelection) {
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    } else {
+                        dp(44)
+                    }
+                params.height = dp(44)
+            }
+    }
+
     private fun createExcerptFromSelection() {
         val selection =
             currentSelection ?: return
@@ -1719,7 +1783,897 @@ documentViewport.setInkTool(InkTool.ERASER)
         )
     }
 
-    private fun openPdfPicker() {
+    private fun isDarkUi(): Boolean {
+        val nightMask =
+            resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        return nightMask ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun screenBackgroundColor(): Int =
+        if (isDarkUi()) Color.rgb(18, 22, 31) else Color.rgb(246, 247, 251)
+
+    private fun screenSurfaceColor(): Int =
+        if (isDarkUi()) Color.rgb(29, 35, 47) else Color.WHITE
+
+    private fun screenElevatedSurfaceColor(): Int =
+        if (isDarkUi()) Color.rgb(37, 44, 58) else Color.rgb(255, 255, 255)
+
+    private fun screenTextColor(): Int =
+        if (isDarkUi()) Color.rgb(239, 242, 249) else Color.rgb(25, 32, 46)
+
+    private fun screenSecondaryTextColor(): Int =
+        if (isDarkUi()) Color.rgb(174, 183, 200) else Color.rgb(104, 114, 133)
+
+    private fun screenBorderColor(): Int =
+        if (isDarkUi()) Color.rgb(58, 67, 84) else Color.rgb(226, 230, 239)
+
+    private fun screenAccentColor(): Int =
+        if (isDarkUi()) Color.rgb(164, 169, 255) else Color.rgb(79, 70, 229)
+
+    private fun screenAccentSurfaceColor(): Int =
+        if (isDarkUi()) Color.rgb(57, 57, 100) else Color.rgb(238, 238, 255)
+
+    private fun roundedSurface(
+        fillColor: Int,
+        strokeColor: Int,
+        radiusDp: Int = 16
+    ): android.graphics.drawable.GradientDrawable {
+        return android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(fillColor)
+            setStroke(dp(1), strokeColor)
+        }
+    }
+
+    private fun makeScreenButton(
+        label: String,
+        onClick: () -> Unit
+    ): Button {
+        val primaryAction =
+            label == "Create project" ||
+                label == "Add PDF to this project" ||
+                label.startsWith("Continue last workspace:")
+
+        return Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 15f
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(if (primaryAction) 54 else 58)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setTextColor(
+                if (primaryAction) {
+                    if (isDarkUi()) Color.rgb(22, 24, 42) else Color.WHITE
+                } else {
+                    screenTextColor()
+                }
+            )
+            typeface = android.graphics.Typeface.create(
+                "sans-serif-medium",
+                android.graphics.Typeface.NORMAL
+            )
+            background = roundedSurface(
+                if (primaryAction) screenAccentColor()
+                else screenElevatedSurfaceColor(),
+                if (primaryAction) screenAccentColor()
+                else screenBorderColor(),
+                15
+            )
+            elevation = dp(if (primaryAction) 2 else 0).toFloat()
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(5)
+                bottomMargin = dp(5)
+            }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun makeScreenText(
+        value: String,
+        sizeSp: Float = 16f
+    ): TextView {
+        return TextView(this).apply {
+            text = value
+            textSize = sizeSp
+            setTextColor(
+                if (sizeSp >= 22f) screenTextColor()
+                else screenSecondaryTextColor()
+            )
+            typeface = android.graphics.Typeface.create(
+                "sans-serif",
+                if (sizeSp >= 22f) android.graphics.Typeface.BOLD
+                else android.graphics.Typeface.NORMAL
+            )
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            if (sizeSp >= 22f) {
+                letterSpacing = -0.015f
+            }
+        }
+    }
+
+    private fun makeScreenRoot(
+        heading: String,
+        subtitle: String
+    ): Pair<LinearLayout, LinearLayout> {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(24))
+            setBackgroundColor(screenBackgroundColor())
+        }
+
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(22))
+        }
+
+        val brandMark = TextView(this).apply {
+            text = "DW"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(
+                if (isDarkUi()) Color.rgb(22, 24, 42) else Color.WHITE
+            )
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = roundedSurface(
+                screenAccentColor(),
+                screenAccentColor(),
+                11
+            )
+            minWidth = dp(42)
+            minHeight = dp(42)
+        }
+
+        val brandText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+            addView(
+                TextView(this@MainActivity).apply {
+                    text = "DocumentWorkspace"
+                    textSize = 15f
+                    setTextColor(screenTextColor())
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                }
+            )
+            addView(
+                TextView(this@MainActivity).apply {
+                    text = "YOUR DOCUMENTS, CONNECTED"
+                    textSize = 10f
+                    letterSpacing = 0.08f
+                    setTextColor(screenSecondaryTextColor())
+                }
+            )
+        }
+
+        brandRow.addView(brandMark)
+        brandRow.addView(
+            brandText,
+            LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        )
+
+        content.addView(brandRow)
+        content.addView(
+            makeScreenText(heading, 29f),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+        content.addView(
+            makeScreenText(subtitle, 15f),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(18)
+            }
+        )
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(
+                content,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(screenBackgroundColor())
+            addView(
+                scroll,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f
+                )
+            )
+        }
+        return root to content
+    }
+
+    private fun showProjectLibrary() {
+        if (::workspaceRoot.isInitialized && currentScreen == AppScreen.WORKSPACE) {
+            saveWorkspaceState()
+        }
+
+        currentScreen = AppScreen.PROJECT_LIBRARY
+        val (root, content) = makeScreenRoot(
+            "Your library",
+            "A focused home for your projects, PDFs, and connected notes."
+        )
+
+        content.addView(
+            makeScreenText("PROJECTS", 12f).apply {
+                letterSpacing = 0.10f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
+        )
+
+        content.addView(
+            makeScreenButton("Create project") {
+                showCreateProjectDialog()
+            }
+        )
+
+        val projects = projectCatalogPersistence.listProjects()
+        if (projects == null) {
+            content.addView(
+                makeScreenText(
+                    "The project catalog could not be read. " +
+                        "Its saved data has not been replaced."
+                )
+            )
+        } else if (projects.isEmpty()) {
+            val emptyCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(24), dp(28), dp(24), dp(28))
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    20
+                )
+                addView(
+                    TextView(this@MainActivity).apply {
+                        text = "Start with a project"
+                        textSize = 19f
+                        gravity = Gravity.CENTER
+                        setTextColor(screenTextColor())
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    }
+                )
+                addView(
+                    TextView(this@MainActivity).apply {
+                        text = "Create a project to keep its PDFs, annotations, and connections together."
+                        textSize = 14f
+                        gravity = Gravity.CENTER
+                        setTextColor(screenSecondaryTextColor())
+                        setPadding(0, dp(8), 0, 0)
+                    }
+                )
+            }
+            content.addView(
+                emptyCard,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(10)
+                    bottomMargin = dp(14)
+                }
+            )
+        } else {
+            projects.forEach { project ->
+                val projectCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(16), dp(14), dp(16), dp(14))
+                    background = roundedSurface(
+                        screenSurfaceColor(),
+                        screenBorderColor(),
+                        17
+                    )
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        showProjectDocuments(project)
+                    }
+
+                    val topRow = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+
+                    val folderMark = TextView(this@MainActivity).apply {
+                        text = "P"
+                        textSize = 17f
+                        gravity = Gravity.CENTER
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        setTextColor(screenAccentColor())
+                        background = roundedSurface(
+                            screenAccentSurfaceColor(),
+                            screenAccentSurfaceColor(),
+                            12
+                        )
+                        minWidth = dp(44)
+                        minHeight = dp(44)
+                    }
+
+                    val details = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), 0, dp(8), 0)
+                        addView(
+                            TextView(this@MainActivity).apply {
+                                text = project.name
+                                textSize = 16f
+                                setTextColor(screenTextColor())
+                                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                maxLines = 2
+                                ellipsize = android.text.TextUtils.TruncateAt.END
+                            }
+                        )
+                        addView(
+                            TextView(this@MainActivity).apply {
+                                text = "${project.documents.size} PDFs"
+                                textSize = 13f
+                                setTextColor(screenSecondaryTextColor())
+                                setPadding(0, dp(4), 0, 0)
+                            }
+                        )
+                    }
+
+                    topRow.addView(folderMark)
+                    topRow.addView(
+                        details,
+                        LinearLayout.LayoutParams(
+                            0,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            1f
+                        )
+                    )
+                    topRow.addView(
+                        TextView(this@MainActivity).apply {
+                            text = "⋮"
+                            textSize = 26f
+                            gravity = Gravity.CENTER
+                            setTextColor(screenSecondaryTextColor())
+                            contentDescription = "Actions for ${project.name}"
+                            isClickable = true
+                            isFocusable = true
+                            setPadding(dp(12), dp(4), dp(4), dp(4))
+                            setOnClickListener {
+                                showProjectActions(project)
+                            }
+                        }
+                    )
+                    addView(topRow)
+                }
+
+                content.addView(
+                    projectCard,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = dp(5)
+                        bottomMargin = dp(5)
+                    }
+                )
+            }
+        }
+
+        val lastWorkspace = workspacePersistence.load()
+        if (lastWorkspace != null) {
+            content.addView(
+                makeScreenText("RECENT WORK", 12f).apply {
+                    letterSpacing = 0.10f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setPadding(dp(4), dp(22), dp(4), dp(4))
+                }
+            )
+            content.addView(
+                makeScreenButton(
+                    "Continue last workspace: ${lastWorkspace.displayName}"
+                ) {
+                    selectedCatalogProject =
+                        projectCatalogPersistence.listProjects()
+                            ?.firstOrNull {
+                                it.id == lastWorkspace.projectId.value
+                            }
+                    currentScreen = AppScreen.WORKSPACE
+                    setContentView(workspaceRoot)
+                    loadPdf(
+                        uri = Uri.parse(lastWorkspace.sourceUri),
+                        restoreState = lastWorkspace
+                    )
+                }
+            )
+        }
+
+        setContentView(root)
+    }
+
+    private fun showCreateProjectDialog() {
+        val nameInput = EditText(this).apply {
+            hint = "Project name"
+            isSingleLine = true
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Create project")
+            .setView(nameInput)
+            .setPositiveButton("Create") { _, _ ->
+                val projectName = nameInput.text.toString().trim()
+                val project = projectCatalogPersistence.createProject(projectName)
+
+                if (project == null) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Project not created")
+                        .setMessage(
+                            "Enter a valid project name and ensure " +
+                                "the project catalog is writable."
+                        )
+                        .setPositiveButton("OK", null)
+                        .show()
+                } else {
+                    showProjectDocuments(project)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showProjectActions(
+        project: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle(project.name)
+            .setItems(arrayOf("Open project", "Rename project")) { _, which ->
+                when (which) {
+                    0 -> showProjectDocuments(project)
+                    1 -> showRenameProjectDialog(project)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showRenameProjectDialog(
+        project: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject
+    ) {
+        val nameInput = EditText(this).apply {
+            setText(project.name)
+            hint = "Project name"
+            isSingleLine = true
+            setSelection(text.length)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Rename project")
+            .setView(nameInput)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+            .also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                        .setOnClickListener {
+                            val newName = nameInput.text.toString().trim()
+                            if (newName.isBlank()) {
+                                nameInput.error = "Enter a project name"
+                                return@setOnClickListener
+                            }
+
+                            if (
+                                !projectCatalogPersistence.renameProject(
+                                    project.id,
+                                    newName
+                                )
+                            ) {
+                                AlertDialog.Builder(this)
+                                    .setTitle("Rename failed")
+                                    .setMessage(
+                                        "The project catalog could not be updated. " +
+                                            "Your existing project data has not been " +
+                                            "intentionally replaced."
+                                    )
+                                    .setPositiveButton("OK", null)
+                                    .show()
+                                return@setOnClickListener
+                            }
+
+                            dialog.dismiss()
+                            showProjectLibrary()
+                        }
+                }
+                dialog.show()
+            }
+    }
+
+    private fun showProjectDocuments(
+        project: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject
+    ) {
+        if (::workspaceRoot.isInitialized && currentScreen == AppScreen.WORKSPACE) {
+            saveWorkspaceState()
+        }
+
+        selectedCatalogProject = project
+        currentScreen = AppScreen.PROJECT_DOCUMENTS
+
+        val (root, content) = makeScreenRoot(
+            project.name,
+            "Documents in this project"
+        )
+
+        content.addView(
+            makeScreenButton("‹  Back to library") {
+                showProjectLibrary()
+            }
+        )
+
+        content.addView(
+            makeScreenButton("＋  Add PDF to this project") {
+                openPdfPicker(ProjectId(project.id))
+            }
+        )
+
+        content.addView(
+            makeScreenButton("Check PDF page counts") {
+                inspectProjectPdfPageCounts(project)
+            }
+        )
+
+        if (project.documents.isNotEmpty()) {
+            content.addView(
+                makeScreenText("PDF DOCUMENTS", 12f).apply {
+                    letterSpacing = 0.10f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setPadding(dp(4), dp(20), dp(4), dp(6))
+                }
+            )
+        }
+
+        if (project.documents.isEmpty()) {
+            content.addView(
+                makeScreenText(
+                    "This project has no PDFs yet. Use Add PDF to this project."
+                )
+            )
+        } else {
+            project.documents.forEach { document ->
+                val documentRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(13), dp(14), dp(13))
+                    background = roundedSurface(
+                        screenSurfaceColor(),
+                        screenBorderColor(),
+                        15
+                    )
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        openCatalogDocument(project, document)
+                    }
+
+                    val pdfMark = TextView(this@MainActivity).apply {
+                        text = "PDF"
+                        textSize = 11f
+                        gravity = Gravity.CENTER
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        setTextColor(
+                            if (isDarkUi()) Color.rgb(255, 191, 191)
+                            else Color.rgb(177, 48, 61)
+                        )
+                        background = roundedSurface(
+                            if (isDarkUi()) Color.rgb(83, 43, 55)
+                            else Color.rgb(255, 239, 240),
+                            if (isDarkUi()) Color.rgb(112, 59, 72)
+                            else Color.rgb(255, 224, 227),
+                            10
+                        )
+                        minWidth = dp(48)
+                        minHeight = dp(48)
+                    }
+
+                    val documentName = TextView(this@MainActivity).apply {
+                        text = document.displayName
+                        textSize = 15f
+                        setTextColor(screenTextColor())
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        maxLines = 3
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setPadding(dp(13), 0, dp(6), 0)
+                    }
+
+                    addView(pdfMark)
+                    addView(
+                        documentName,
+                        LinearLayout.LayoutParams(
+                            0,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            1f
+                        )
+                    )
+                    addView(
+                        TextView(this@MainActivity).apply {
+                            text = "›"
+                            textSize = 25f
+                            setTextColor(screenSecondaryTextColor())
+                        }
+                    )
+                }
+
+                content.addView(
+                    documentRow,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = dp(4)
+                        bottomMargin = dp(4)
+                    }
+                )
+            }
+        }
+
+        setContentView(root)
+    }
+
+    /**
+     * Diagnostic only: opens the selected project's catalog PDFs and reports
+     * their actual page counts without changing project or annotation data.
+     */
+    private fun inspectProjectPdfPageCounts(
+        project: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject
+    ) {
+        activityScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                val output = StringBuilder()
+                output.append("Project: ")
+                    .append(project.name)
+                    .append("\n\n")
+
+                if (project.documents.isEmpty()) {
+                    output.append("This project has no catalog documents.")
+                }
+
+                for (document in project.documents) {
+                    var handle: DocumentHandle? = null
+
+                    output.append(document.displayName).append("\n")
+
+                    try {
+                        handle = documentEngine.open(
+                            DocumentSource(
+                                uri = document.sourceUri,
+                                displayName = document.displayName
+                            )
+                        )
+
+                        val count = documentEngine.pageCount(handle)
+                        output.append("Page count: ")
+                            .append(count)
+                            .append("\n")
+
+                        output.append("Zero-based index 91 valid: ")
+                            .append(91 in 0 until count)
+                            .append("\n")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        output.append("ERROR: ")
+                            .append(error.message ?: error.javaClass.simpleName)
+                            .append("\n")
+                    } finally {
+                        val opened = handle
+                        if (opened != null) {
+                            try {
+                                documentEngine.close(opened)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (closeError: Exception) {
+                                output.append("Close warning: ")
+                                    .append(
+                                        closeError.message
+                                            ?: closeError.javaClass.simpleName
+                                    )
+                                    .append("\n")
+                            }
+                        }
+                    }
+
+                    output.append("\n")
+                }
+
+                output.toString()
+            }
+
+            if (isFinishing || isDestroyed) return@launch
+
+            val reportView = TextView(this@MainActivity).apply {
+                text = report
+                textSize = 14f
+                setTextColor(screenTextColor())
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                setTextIsSelectable(true)
+            }
+
+            val scrollView = ScrollView(this@MainActivity).apply {
+                addView(reportView)
+            }
+
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("PDF page-count diagnostic")
+                .setView(scrollView)
+                .setPositiveButton("Close", null)
+                .show()
+        }
+    }
+
+    private fun showWorkspacePicker() {
+        val projectId = currentProjectId ?: return
+        val currentUri = currentSourceUri ?: return
+        val documentId = currentDocumentId ?: return
+        val workspaces = workspacePersistence.listNamedWorkspaces(projectId)
+        val activeId = currentWorkspaceId
+            ?: workspacePersistence.activeNamedWorkspaceId(projectId)
+        val labels = workspaces.map { workspace ->
+            if (workspace.id == activeId) "✓  ${workspace.name}" else workspace.name
+        }.toMutableList()
+        labels += "＋  Create workspace"
+
+        AlertDialog.Builder(this)
+            .setTitle("Project workspaces")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == workspaces.size) {
+                    val input = EditText(this).apply {
+                        hint = "Workspace name"
+                        setSingleLine(true)
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Create workspace")
+                        .setView(input)
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Create") { _, _ ->
+                            val name = input.text.toString().trim()
+                            val created = runCatching {
+                                workspacePersistence.createNamedWorkspace(projectId, name)
+                            }.getOrElse { error ->
+                                AlertDialog.Builder(this)
+                                    .setTitle("Cannot create workspace")
+                                    .setMessage(error.message ?: "Invalid workspace name")
+                                    .setPositiveButton("OK", null)
+                                    .show()
+                                return@setPositiveButton
+                            }
+                            saveWorkspaceState()
+                            currentWorkspaceId = created.id
+                            workspacePersistence.setActiveNamedWorkspace(projectId, created.id)
+                            loadPdf(
+                                uri = Uri.parse(currentUri),
+                                restoreState = (
+                                    workspacePersistence.loadNamedWorkspace(
+                                        projectId, created.id
+                                    ) ?: workspacePersistence.load(
+                                        projectId, documentId
+                                    )?.copy(
+                                        objects = emptyList(),
+                                        connections = emptyList(),
+                                        strokes = emptyList(),
+                                        cameraX = 0.0,
+                                        cameraY = 0.0,
+                                        zoom = 1.0
+                                    )
+                                )?.copy(
+                                    documentId = documentId,
+                                    sourceUri = currentUri,
+                                    displayName = currentDisplayName.orEmpty(),
+                                    documentStrokes = workspacePersistence.load(
+                                        projectId, documentId
+                                    )?.documentStrokes.orEmpty()
+                                ),
+                                projectId = projectId,
+                                documentId = documentId
+                            )
+                        }
+                        .show()
+                } else {
+                    val selected = workspaces[which]
+                    if (selected.id == activeId) return@setItems
+                    saveWorkspaceState()
+                    currentWorkspaceId = selected.id
+                    workspacePersistence.setActiveNamedWorkspace(projectId, selected.id)
+                    val documentSnapshot = workspacePersistence.load(projectId, documentId)
+                    val shared = workspacePersistence.loadNamedWorkspace(projectId, selected.id)
+                        ?: documentSnapshot?.copy(
+                            objects = emptyList(),
+                            connections = emptyList(),
+                            strokes = emptyList(),
+                            cameraX = 0.0,
+                            cameraY = 0.0,
+                            zoom = 1.0
+                        )
+                    val merged = shared?.copy(
+                        documentId = documentId,
+                        sourceUri = currentUri,
+                        displayName = currentDisplayName.orEmpty(),
+                        documentStrokes = documentSnapshot?.documentStrokes.orEmpty()
+                    )
+                    loadPdf(
+                        uri = Uri.parse(currentUri),
+                        restoreState = merged,
+                        projectId = projectId,
+                        documentId = documentId
+                    )
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun openCatalogDocument(
+        project: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject,
+        document: com.smartnotes.documentworkspace.persistence.ProjectCatalogDocument
+    ) {
+        saveWorkspaceState()
+        selectedCatalogProject = project
+        currentScreen = AppScreen.WORKSPACE
+        setContentView(workspaceRoot)
+
+        val projectId = ProjectId(project.id)
+        val documentId = DocumentId(document.documentId)
+        val workspaces = workspacePersistence.listNamedWorkspaces(projectId)
+        val workspaceId = workspacePersistence.activeNamedWorkspaceId(projectId)
+        currentWorkspaceId = workspaceId
+        val documentSnapshot = workspacePersistence.load(projectId, documentId)
+        val sharedSnapshot = workspacePersistence.loadNamedWorkspace(
+            projectId,
+            workspaceId
+        )
+        val snapshot = when {
+            sharedSnapshot != null -> sharedSnapshot.copy(
+                documentId = documentId,
+                sourceUri = document.sourceUri,
+                displayName = document.displayName,
+                documentStrokes = documentSnapshot?.documentStrokes.orEmpty()
+            )
+            documentSnapshot != null -> documentSnapshot
+            else -> null
+        }
+
+        loadPdf(
+            uri = Uri.parse(document.sourceUri),
+            restoreState = snapshot,
+            projectId = projectId,
+            documentId = documentId
+        )
+    }
+
+    private fun openPdfPicker(
+        targetProjectId: ProjectId? = null
+    ) {
+        // Save the current document before opening the picker. Canceling
+        // the picker leaves the current workspace and its snapshot intact.
+        saveWorkspaceState()
+        pendingProjectId = targetProjectId
+
         val intent =
             Intent(
                 Intent.ACTION_OPEN_DOCUMENT
@@ -1728,8 +2682,10 @@ documentViewport.setInkTool(InkTool.ERASER)
                     Intent.CATEGORY_OPENABLE
                 )
 
-                type =
-                    "application/pdf"
+                // Some providers assign LiquidText archives a vendor-specific
+                // MIME type. Use a broad picker and validate the chosen extension
+                // before invoking the archive importer.
+                type = "*/*"
 
                 addFlags(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -1762,14 +2718,30 @@ documentViewport.setInkTool(InkTool.ERASER)
 
         if (
             requestCode !=
-                OPEN_DOCUMENT_REQUEST_CODE ||
-            resultCode != RESULT_OK
+                OPEN_DOCUMENT_REQUEST_CODE
         ) {
             return
         }
 
-        val uri =
-            data?.data ?: return
+        if (resultCode != RESULT_OK) {
+            // Do not let a cancelled project-specific picker affect
+            // the next PDF selection. Keep the current screen and workspace.
+            pendingProjectId = null
+            return
+        }
+
+        val uri = data?.data
+        if (uri == null) {
+            pendingProjectId = null
+            return
+        }
+
+        val selectedDisplayName = resolveDisplayName(uri)
+        if (selectedDisplayName.endsWith(".ltproj", ignoreCase = true)) {
+            pendingProjectId = null
+            importLiquidTextProject(uri, selectedDisplayName)
+            return
+        }
 
         try {
             val takeFlags =
@@ -1792,18 +2764,230 @@ documentViewport.setInkTool(InkTool.ERASER)
         ) {
         }
 
-        loadPdf(uri)
+        val selectedProjectId = pendingProjectId
+        pendingProjectId = null
+
+        // Keep navigation associated with the project that initiated
+        // the picker. Clear stale association for standalone PDF opens.
+        selectedCatalogProject =
+            selectedProjectId?.let { selectedId ->
+                projectCatalogPersistence.listProjects()
+                    ?.firstOrNull { it.id == selectedId.value }
+            }
+
+        val existingDocument =
+            selectedProjectId?.let { selectedProject ->
+                projectCatalogPersistence
+                    .listProjects()
+                    ?.firstOrNull {
+                        it.id == selectedProject.value
+                    }
+                    ?.documents
+                    ?.firstOrNull {
+                        it.sourceUri == uri.toString()
+                    }
+            }
+
+        val selectedDocumentId =
+            existingDocument?.let {
+                DocumentId(it.documentId)
+            }
+
+        val restoreState =
+            if (
+                selectedProjectId != null &&
+                selectedDocumentId != null
+            ) {
+                workspacePersistence.load(
+                    selectedProjectId,
+                    selectedDocumentId
+                )
+            } else {
+                null
+            }
+
+        loadPdf(
+            uri = uri,
+            restoreState = restoreState,
+            projectId = selectedProjectId,
+            documentId = selectedDocumentId
+        )
+    }
+
+    private fun importLiquidTextProject(
+        uri: Uri,
+        displayName: String
+    ) {
+        openButton.isEnabled = false
+        progressBar.visibility = ProgressBar.VISIBLE
+        statusText.text = "Importing LiquidText project…"
+
+        activityScope.launch {
+            try {
+                val imported = withContext(Dispatchers.IO) {
+                    LtprojArchiveImporter(applicationContext).importFromUri(
+                        contentResolver,
+                        uri,
+                        displayName
+                    )
+                }
+
+                val catalogProject = withContext(Dispatchers.IO) {
+                    val catalogDocuments = imported.documents.map { document ->
+                        val contentUri = FileProvider.getUriForFile(
+                            applicationContext,
+                            "${applicationContext.packageName}.files",
+                            document.extractedPdf
+                        )
+                        com.smartnotes.documentworkspace.persistence.ProjectCatalogDocument(
+                            documentId = document.liquidTextId,
+                            displayName = document.title,
+                            sourceUri = contentUri.toString(),
+                            type = "PDF",
+                            lastOpenedAt = System.currentTimeMillis()
+                        )
+                    }
+
+                    projectCatalogPersistence.createProjectWithDocuments(
+                        name = imported.title,
+                        documents = catalogDocuments
+                    ) ?: throw IllegalStateException(
+                        "The LiquidText files were extracted, but the project catalog could not be committed. " +
+                            "The original archive remains in app-private storage."
+                    )
+                }
+                LtprojProjectAnnotationRegistry.register(
+                    applicationContext,
+                    catalogProject.id,
+                    imported
+                )
+
+                // Restore LiquidText's single project-level workspace into the active
+                // named workspace. The shared snapshot is consumed for every PDF in
+                // this project; imported strokes are not copied into document page ink.
+                val workspaceInkRestore = withContext(Dispatchers.IO) {
+                    val attempt = runCatching {
+                        val firstDocument = imported.documents.firstOrNull()
+                            ?: throw IllegalStateException(
+                                "No extracted PDF is available to anchor the shared workspace snapshot."
+                            )
+                        val firstDocumentUri = FileProvider.getUriForFile(
+                            applicationContext,
+                            "${applicationContext.packageName}.files",
+                            firstDocument.extractedPdf
+                        )
+                        val projectId = ProjectId(catalogProject.id)
+                        val documentId = DocumentId(firstDocument.liquidTextId)
+                        val (state, result) = LtprojNativeWorkspaceRestorer.restoreWorkspaceInk(
+                            annotationManifest = imported.annotationManifest,
+                            projectId = projectId,
+                            documentId = documentId,
+                            sourceUri = firstDocumentUri.toString(),
+                            displayName = firstDocument.title
+                        )
+                        val workspaceId = workspacePersistence.activeNamedWorkspaceId(projectId)
+                        check(workspacePersistence.loadNamedWorkspace(projectId, workspaceId) == null) {
+                            "The new project's active workspace already contains data; refusing to overwrite it."
+                        }
+                        workspacePersistence.saveImportedNamedWorkspace(state, workspaceId)
+                        result
+                    }
+                    attempt.exceptionOrNull()?.let { error ->
+                        if (error is CancellationException) throw error
+                    }
+                    attempt
+                }
+                workspaceInkRestore.onSuccess { result ->
+                    android.util.Log.i(
+                        "DocumentWorkspace",
+                        "LIQUIDTEXT_WORKSPACE_INK_RESTORED " +
+                            "project=${catalogProject.id} " +
+                            "strokes=${result.restoredStrokeCount} " +
+                            "points=${result.restoredPointCount} " +
+                            "page=${result.pageWidth}x${result.pageHeight}"
+                    )
+                }.onFailure { error ->
+                    android.util.Log.e(
+                        "DocumentWorkspace",
+                        "LIQUIDTEXT_WORKSPACE_INK_RESTORE_FAILED project=${catalogProject.id}",
+                        error
+                    )
+                }
+
+                showProjectDocuments(catalogProject)
+
+                val unavailableText =
+                    if (imported.unavailableDocumentTitles.isEmpty()) {
+                        "All referenced embedded PDFs were extracted."
+                    } else {
+                        "PDFs unavailable in the source archive: " +
+                            imported.unavailableDocumentTitles.joinToString()
+                    }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("LiquidText project imported")
+                    .setMessage(
+                        "Project: ${imported.title}\n" +
+                            "PDFs extracted: ${imported.documents.size}\n" +
+                            "Highlights detected: ${imported.highlightCount}\n" +
+                            "Ink strokes decoded: ${imported.decodedStrokeCount}\n" +
+                            "Ink points decoded: ${imported.decodedPointCount}\n" +
+                            "Ink archives unresolved: ${imported.unresolvedInkArchiveCount}\n" +
+                            "Ink links preserved: ${imported.inkLinkCount}\n" +
+                            "Link endpoints preserved: ${imported.linkEndpointCount}\n" +
+                            "Workspace pages preserved: ${imported.workspacePageCount}\n" +
+                            "Ink subarchives: ${imported.inkSubArchiveCount}\n\n" +
+                            "$unavailableText\n\n" +
+                            (workspaceInkRestore.getOrNull()?.let { result ->
+                                "Workspace ink restored: ${result.restoredStrokeCount} strokes / " +
+                                    "${result.restoredPointCount} points\n" +
+                                    "Workspace canvas: ${result.pageWidth.toInt()} × ${result.pageHeight.toInt()}\n" +
+                                    "${result.warning}"
+                            } ?: "Workspace ink native restoration was not completed. " +
+                                "The original LiquidText archive and annotation sidecar remain preserved.") +
+                            "\n\nThe original .ltproj archive and a versioned annotation sidecar " +
+                            "have been preserved in app-private storage. Workspace entity records, " +
+                            "document relationships, highlights, ink, link endpoints, and decoded " +
+                            "link paths remain available for further reconstruction."
+                    )
+                    .setPositiveButton("OK", null)
+                    .show()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.e(
+                    "DocumentWorkspace",
+                    "LIQUIDTEXT_IMPORT_FAILED",
+                    error
+                )
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("LiquidText import failed")
+                    .setMessage(
+                        error.message?.takeIf { it.isNotBlank() }
+                            ?: "The selected LiquidText project could not be imported."
+                    )
+                    .setPositiveButton("OK", null)
+                    .show()
+            } finally {
+                progressBar.visibility = ProgressBar.GONE
+                openButton.isEnabled = true
+                statusText.text = "Ready"
+            }
+        }
     }
 
     private fun loadPdf(
         uri: Uri,
-        restoreState: PersistedWorkspaceState? = null
+        restoreState: PersistedWorkspaceState? = null,
+        projectId: ProjectId? = restoreState?.projectId,
+        documentId: DocumentId? = restoreState?.documentId
     ) {
+        currentScreen = AppScreen.WORKSPACE
+        setContentView(workspaceRoot)
         openButton.isEnabled =
             false
 
-        addExcerptButton.isEnabled =
-            false
+        currentSelection = null
+        updateExcerptActionAvailability()
 
         progressBar.visibility =
             ProgressBar.VISIBLE
@@ -1814,10 +2998,9 @@ documentViewport.setInkTool(InkTool.ERASER)
         currentSelection =
             null
 
-        if (restoreState == null) {
-            workspacePersistence.clear()
-        }
-
+        // Do not clear persisted data while attempting to open a PDF.
+        // A successful load will save the new active state. If loading fails,
+        // the last successfully saved state remains available for recovery.
         currentSourceUri =
             uri.toString()
 
@@ -1826,11 +3009,13 @@ documentViewport.setInkTool(InkTool.ERASER)
                 ?: resolveDisplayName(uri)
 
         currentProjectId =
-            restoreState?.projectId
+            projectId
+                ?: restoreState?.projectId
                 ?: ProjectId.new()
 
         currentDocumentId =
-            restoreState?.documentId
+            documentId
+                ?: restoreState?.documentId
                 ?: DocumentId.new()
 
         workspaceView.clearObjects()
@@ -1841,6 +3026,10 @@ documentViewport.setInkTool(InkTool.ERASER)
             emptyList()
         )
 
+        // Page annotations belong to the previously open document. Clear the
+        // in-memory strokes before clearing page geometry so they cannot bleed
+        // into the next PDF while its state is being restored.
+        documentViewport.setDocumentStrokes(emptyList())
         documentViewport.clearPages()
 
         clearRenderedBitmaps()
@@ -1933,203 +3122,222 @@ documentViewport.setInkTool(InkTool.ERASER)
                       "PDF page-size metadata is inconsistent."
                   }
 
+
+                  // Cancel work belonging to the previously opened document.
+                  documentTextJob?.cancel()
+                  documentTextJob = null
+
+                  documentRenderJob?.cancel()
+                  documentRenderJob = null
+
+                  loadedPageCount = pageCount
+                  renderedPageIndex = -1
+
+                  statusText.text = "Preparing $pageCount pages…"
+
+                  // Install page geometry immediately, with empty text.
+                  // OCR must not block the first visible page.
                   pageTexts.clear()
 
-                  for (
-                      pageIndex in
-                      0 until pageCount
-                  ) {
-                      statusText.text =
-                          "Reading page ${
-                              pageIndex + 1
-                          } of $pageCount…"
-
-                      val pageText =
-                          withContext(
-                              Dispatchers.IO
-                          ) {
-                              documentEngine.extractText(
-                                  handle,
-                                  pageIndex
-                              )
-                          }
-
-                      pageTexts +=
-                          pageText
-
-                      android.util.Log.i(
-                          "DocumentWorkspace",
-                          "PAGE_TEXT_READY " +
-                              "page=$pageIndex " +
-                              "textLength=${pageText.text.length} " +
-                              "characters=${pageText.characters.size}"
+                  repeat(pageCount) { pageIndex ->
+                      pageTexts += com.smartnotes.core.model.PageText(
+                          pageIndex = pageIndex,
+                          text = "",
+                          characters = emptyList()
                       )
                   }
 
-                  val pages =
-                      pageSizes.map { pageSize ->
-                          DocumentViewport.Page(
-                              widthPixels =
-                                  pageSize.widthPixels,
-                              heightPixels =
-                                  pageSize.heightPixels,
-                              text =
-                                  pageTexts[
-                                      pageSize.pageIndex
-                                  ],
-                              bitmap =
-                                  null
+                  val pages = pageSizes.map { pageSize ->
+                      DocumentViewport.Page(
+                          widthPixels = pageSize.widthPixels,
+                          heightPixels = pageSize.heightPixels,
+                          text = pageTexts[pageSize.pageIndex],
+                          bitmap = null
+                      )
+                  }
+
+                  documentViewport.setPages(pages)
+
+                  statusText.text = "Rendering page 1 of $pageCount…"
+
+                  val firstPageBitmap = withContext(Dispatchers.IO) {
+                      documentEngine.render(
+                          handle,
+                          0,
+                          RenderViewport(
+                              widthPixels = RENDER_WIDTH_PIXELS,
+                              heightPixels = RENDER_HEIGHT_PIXELS,
+                              scale = 1.0f
                           )
+                      ).bitmap
+                  }
+
+                  if (documentHandle != handle) {
+                      if (!firstPageBitmap.isRecycled) {
+                          firstPageBitmap.recycle()
                       }
-
-                  documentViewport.setPages(
-                      pages
-                  )
-
-                  statusText.text =
-                      "Rendering page 1 of $pageCount…"
-
-                  val firstPageBitmap =
-                      withContext(
-                          Dispatchers.IO
-                      ) {
-                          documentEngine.render(
-                              handle,
-                              0,
-                              RenderViewport(
-                                  widthPixels =
-                                      RENDER_WIDTH_PIXELS,
-                                  heightPixels =
-                                      RENDER_HEIGHT_PIXELS,
-                                  scale = 1.0f
-                              )
-                          ).bitmap
-                      }
+                      return@launch
+                  }
 
                   documentViewport.setPageBitmap(
                       pageIndex = 0,
                       bitmap = firstPageBitmap
                   )
 
-                    // FIRST_PAGE_READY_HIDE_SPINNER
-                    progressBar.visibility =
-                        ProgressBar.GONE
-
-
                   renderedPageIndex = 0
+                  openButton.isEnabled = true
+                  progressBar.visibility = ProgressBar.GONE
 
                   statusText.text =
-                      "Page 1 of $pageCount • " +
-                          "${
-                              pageTexts.sumOf {
-                                  it.text.length
-                              }
-                          } text chars"
+                      "Page 1 of $pageCount • Text extraction pending"
 
                   android.util.Log.i(
                       "DocumentWorkspace",
-                      "PDF_FIRST_PAGE_READY " +
-                          "pages=$pageCount"
+                      "PDF_FIRST_PAGE_READY pages=$pageCount"
                   )
 
-                  documentRenderJob =
-                      activityScope.launch(
-                          Dispatchers.IO
-                      ) {
-                          try {
-                              for (
-                                  pageIndex in
-                                  1 until pageCount
-                              ) {
-                                  val renderedPage =
-                                      documentEngine.render(
-                                          handle,
-                                          pageIndex,
-                                          RenderViewport(
-                                              widthPixels =
-                                                  RENDER_WIDTH_PIXELS,
-                                              heightPixels =
-                                                  RENDER_HEIGHT_PIXELS,
-                                              scale = 1.0f
-                                          )
-                                      )
+                  // Extract text after the first page has become visible.
+                  // Text updates do not replace pages or recycle bitmaps.
+                  documentTextJob = activityScope.launch(Dispatchers.IO) {
+                      try {
+                          for (pageIndex in 0 until pageCount) {
+                              if (!isActive || documentHandle != handle) {
+                                  break
+                              }
 
-                                  withContext(
-                                      Dispatchers.Main.immediate
-                                  ) {
-                                      if (
-                                          documentHandle == handle &&
-                                          pageIndex <
-                                              loadedPageCount
-                                      ) {
-                                          documentViewport.setPageBitmap(
-                                              pageIndex =
-                                                  pageIndex,
-                                              bitmap =
-                                                  renderedPage.bitmap
-                                          )
-
-                                          renderedPageIndex =
-                                              pageIndex
-
-                                          statusText.text =
-                                              "Page ${
-                                                  pageIndex + 1
-                                              } of $pageCount • " +
-                                                  "${
-                                                      pageTexts.sumOf {
-                                                          it.text.length
-                                                      }
-                                                  } text chars"
-                                      } else {
-                                          if (
-                                              !renderedPage.bitmap.isRecycled
-                                          ) {
-                                              renderedPage.bitmap.recycle()
-                                          }
-                                      }
+                              withContext(Dispatchers.Main.immediate) {
+                                  if (documentHandle == handle) {
+                                      statusText.text =
+                                          "Reading text: page " +
+                                          "${pageIndex + 1} of $pageCount…"
                                   }
                               }
 
-                              withContext(
-                                  Dispatchers.Main.immediate
-                              ) {
+                              val extractedText =
+                                  documentEngine.extractText(handle, pageIndex)
+
+                              if (!isActive || documentHandle != handle) {
+                                  break
+                              }
+
+                              withContext(Dispatchers.Main.immediate) {
                                   if (
-                                      documentHandle == handle
+                                      documentHandle == handle &&
+                                      pageIndex in pageTexts.indices
                                   ) {
-                                      statusText.text =
-                                          "Page 1 of $pageCount • " +
-                                              "${
-                                                  pageTexts.sumOf {
-                                                      it.text.length
-                                                  }
-                                              } text chars"
+                                      pageTexts[pageIndex] = extractedText
+
+                                      documentViewport.setPageText(
+                                          pageIndex = pageIndex,
+                                          pageText = extractedText
+                                      )
 
                                       android.util.Log.i(
                                           "DocumentWorkspace",
-                                          "PDF_BACKGROUND_RENDER_COMPLETE " +
-                                              "pages=$pageCount"
+                                          "PAGE_TEXT_READY page=$pageIndex " +
+                                          "textLength=${extractedText.text.length} " +
+                                          "characters=${extractedText.characters.size}"
                                       )
                                   }
                               }
-                          } catch (
-                              cancelled: CancellationException
-                          ) {
-                              android.util.Log.i(
-                                  "DocumentWorkspace",
-                                  "PDF_BACKGROUND_RENDER_CANCELLED"
-                              )
-                          } catch (
-                              renderError: Throwable
-                          ) {
-                              android.util.Log.e(
-                                  "DocumentWorkspace",
-                                  "PDF_BACKGROUND_RENDER_FAILED",
-                                  renderError
-                              )
+                          }
+
+                          withContext(Dispatchers.Main.immediate) {
+                              if (documentHandle == handle) {
+                                  val totalCharacters =
+                                      pageTexts.sumOf { it.text.length }
+
+                                  statusText.text =
+                                      "Text extraction complete • " +
+                                      "$totalCharacters text chars"
+
+                                  android.util.Log.i(
+                                      "DocumentWorkspace",
+                                      "PDF_TEXT_EXTRACTION_COMPLETE " +
+                                      "pages=$pageCount " +
+                                      "characters=$totalCharacters"
+                                  )
+                              }
+                          }
+                      } catch (cancelled: CancellationException) {
+                          android.util.Log.i(
+                              "DocumentWorkspace",
+                              "PDF_TEXT_EXTRACTION_CANCELLED"
+                          )
+                          throw cancelled
+                      } catch (textError: Exception) {
+                          android.util.Log.e(
+                              "DocumentWorkspace",
+                              "PDF_TEXT_EXTRACTION_FAILED",
+                              textError
+                          )
+
+                          withContext(Dispatchers.Main.immediate) {
+                              if (documentHandle == handle) {
+                                  statusText.text =
+                                      "PDF opened; text extraction failed. " +
+                                      "Check the log."
+                              }
                           }
                       }
+                  }
 
+                  // Render the remaining pages independently of OCR.
+                  documentRenderJob = activityScope.launch(Dispatchers.IO) {
+                      try {
+                          for (pageIndex in 1 until pageCount) {
+                              if (!isActive || documentHandle != handle) {
+                                  break
+                              }
+
+                              val renderedPage = documentEngine.render(
+                                  handle,
+                                  pageIndex,
+                                  RenderViewport(
+                                      widthPixels = RENDER_WIDTH_PIXELS,
+                                      heightPixels = RENDER_HEIGHT_PIXELS,
+                                      scale = 1.0f
+                                  )
+                              )
+
+                              withContext(Dispatchers.Main.immediate) {
+                                  if (
+                                      documentHandle == handle &&
+                                      pageIndex < loadedPageCount &&
+                                      documentViewport.currentZoom() <= 1.05f
+                                  ) {
+                                      documentViewport.setPageBitmap(
+                                          pageIndex = pageIndex,
+                                          bitmap = renderedPage.bitmap
+                                      )
+
+                                      renderedPageIndex = pageIndex
+                                  } else {
+                                      if (!renderedPage.bitmap.isRecycled) {
+                                          renderedPage.bitmap.recycle()
+                                      }
+                                  }
+                              }
+                          }
+
+                          android.util.Log.i(
+                              "DocumentWorkspace",
+                              "PDF_BACKGROUND_RENDER_COMPLETE pages=$pageCount"
+                          )
+                      } catch (cancelled: CancellationException) {
+                          android.util.Log.i(
+                              "DocumentWorkspace",
+                              "PDF_BACKGROUND_RENDER_CANCELLED"
+                          )
+                          throw cancelled
+                      } catch (renderError: Exception) {
+                          android.util.Log.e(
+                              "DocumentWorkspace",
+                              "PDF_BACKGROUND_RENDER_FAILED",
+                              renderError
+                          )
+                      }
+                  }
 
 
                 if (restoreState != null) {
@@ -2306,8 +3514,8 @@ documentViewport.setInkTool(InkTool.ERASER)
                 currentDisplayName =
                     null
 
-                workspacePersistence.clear()
-
+                // Retain the last successfully saved state after a load
+                // failure so that a failed PDF cannot erase saved work.
                 documentViewport.clearPages()
                 workspaceView.clearObjects()
 
@@ -2331,9 +3539,129 @@ documentViewport.setInkTool(InkTool.ERASER)
         }
     }
 
+    private fun scheduleHighResolutionPdfRender() {
+        highResolutionRenderJob?.cancel()
+
+        val handle =
+            documentHandle
+                ?: return
+
+        val zoom =
+            documentViewport.currentZoom()
+
+        if (zoom <= 1.05f) {
+            return
+        }
+
+        val pageIndices =
+            documentViewport.visiblePageIndices()
+
+        if (pageIndices.isEmpty()) {
+            return
+        }
+
+        val renderScale =
+            zoom.coerceAtMost(
+                MAX_HIGH_RES_RENDER_SCALE
+            )
+
+        highResolutionRenderJob =
+            activityScope.launch {
+                delay(
+                    HIGH_RES_RENDER_DEBOUNCE_MS
+                )
+
+                try {
+                    for (
+                        pageIndex in pageIndices
+                    ) {
+                        if (
+                            !isActive ||
+                            documentHandle != handle
+                        ) {
+                            return@launch
+                        }
+
+                        val renderedPage =
+                            withContext(
+                                Dispatchers.IO
+                            ) {
+                                documentEngine.render(
+                                    handle,
+                                    pageIndex,
+                                    RenderViewport(
+                                        widthPixels =
+                                            (
+                                                RENDER_WIDTH_PIXELS *
+                                                    renderScale
+                                            ).toInt().coerceAtLeast(1),
+                                        heightPixels =
+                                            (
+                                                RENDER_HEIGHT_PIXELS *
+                                                    renderScale
+                                            ).toInt().coerceAtLeast(1),
+                                        // The requested dimensions already
+                                        // contain the adaptive zoom factor.
+                                        // Keep engine scale at 1.0 so the PDF
+                                        // is rendered exactly once at the
+                                        // requested resolution.
+                                        scale =
+                                            1.0f
+                                    )
+                                )
+                            }
+
+                        withContext(
+                            Dispatchers.Main.immediate
+                        ) {
+                            val currentZoom =
+                                documentViewport.currentZoom()
+
+                            if (
+                                documentHandle == handle &&
+                                currentZoom >=
+                                    renderScale - 0.05f
+                            ) {
+                                documentViewport.setPageBitmap(
+                                    pageIndex =
+                                        pageIndex,
+                                    bitmap =
+                                        renderedPage.bitmap
+                                )
+                            } else {
+                                if (
+                                    !renderedPage.bitmap.isRecycled
+                                ) {
+                                    renderedPage.bitmap.recycle()
+                                }
+                            }
+                        }
+                    }
+                } catch (
+                    error: CancellationException
+                ) {
+                    throw error
+                } catch (
+                    error: Throwable
+                ) {
+                    android.util.Log.e(
+                        "DocumentWorkspace",
+                        "HIGH_RESOLUTION_PDF_RENDER_FAILED",
+                        error
+                    )
+                }
+            }
+    }
+
     private fun clearRenderedBitmaps() {
         documentRenderJob?.cancel()
         documentRenderJob = null
+
+        documentTextJob?.cancel()
+        documentTextJob = null
+
+        highResolutionRenderJob?.cancel()
+        highResolutionRenderJob = null
 
         loadedPageCount = 0
         renderedPageIndex = -1
@@ -2469,9 +3797,31 @@ documentViewport.setInkTool(InkTool.ERASER)
                         }
             )
 
-        workspacePersistence.save(
-            state
-        )
+        val workspaceId = currentWorkspaceId
+            ?: workspacePersistence.activeNamedWorkspaceId(projectId).also {
+                currentWorkspaceId = it
+            }
+        if (LtprojProjectAnnotationRegistry.find(applicationContext, projectId.value) != null) {
+            workspacePersistence.saveImportedNamedWorkspace(state, workspaceId)
+        } else {
+            workspacePersistence.saveNamedWorkspace(state, workspaceId)
+        }
+
+        if (
+            !projectCatalogPersistence.upsertDocument(
+                projectId = projectId.value,
+                documentId = documentId.value,
+                sourceUri = sourceUri,
+                displayName = displayName
+            )
+        ) {
+            android.util.Log.w(
+                "DocumentWorkspace",
+                "PROJECT_CATALOG_UPDATE_FAILED " +
+                    "projectId=${projectId.value} " +
+                    "documentId=${documentId.value}"
+            )
+        }
 
         android.util.Log.i(
             "DocumentWorkspace",
@@ -2590,9 +3940,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                 theme
             ).mutate()
 
-        drawable.setTint(
-            Color.rgb(32, 33, 36)
-        )
+        drawable.setTint(screenTextColor())
 
         button.text = ""
         button.contentDescription = description

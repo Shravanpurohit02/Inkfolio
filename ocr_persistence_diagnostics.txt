@@ -1,0 +1,1763 @@
+========== PDF ENGINE: REMAINING IMPLEMENTATION ==========
+        val normalizedQuery = query.trim()
+
+        if (normalizedQuery.isEmpty()) {
+            return emptyList()
+        }
+
+        return requireDocument(document).useLocked {
+            val results = ArrayList<DocumentSearchHit>()
+
+            for (pageIndex in 0 until pdfDocument.numberOfPages) {
+                val pageText = PositionedTextExtractor().extract(
+                    pdfDocument,
+                    pageIndex
+                )
+
+                val sourceText = pageText.text
+                var searchStart = 0
+
+                while (searchStart < sourceText.length) {
+                    val found = sourceText.indexOf(
+                        normalizedQuery,
+                        searchStart,
+                        ignoreCase = true
+                    )
+
+                    if (found < 0) {
+                        break
+                    }
+
+                    val end = found + normalizedQuery.length
+
+                    val range = TextRange(
+                        startCharacter = found,
+                        endCharacter = end
+                    )
+
+                    val rectangles = pageText.characters
+                        .filter { it.characterIndex in found until end }
+                        .map { it.rect }
+                        .mergeAdjacentRects()
+
+                    if (rectangles.isNotEmpty()) {
+                        results += DocumentSearchHit(
+                            pageIndex = pageIndex,
+                            range = range,
+                            text = sourceText.substring(found, end),
+                            rectangles = rectangles
+                        )
+                    }
+
+                    searchStart = max(end, found + 1)
+                }
+            }
+
+            results
+        }
+    }
+
+    override suspend fun geometry(
+        document: DocumentHandle,
+        pageIndex: Int,
+        range: TextRange
+    ): List<TextRect> {
+        return requireDocument(document).useLocked {
+            checkPageIndex(pageIndex, pdfDocument.numberOfPages)
+
+            val pageText = PositionedTextExtractor().extract(
+                pdfDocument,
+                pageIndex
+            )
+
+            require(range.endCharacter <= pageText.text.length) {
+                "Text range exceeds page text length"
+            }
+
+            pageText.characters
+                .filter {
+                    it.characterIndex in range.startCharacter until range.endCharacter
+                }
+                .map { it.rect }
+                .mergeAdjacentRects()
+        }
+    }
+
+    private fun requireDocument(
+        handle: DocumentHandle
+    ): OpenPdfDocument {
+        return documents[handle.id]
+            ?: throw IllegalStateException(
+                "PDF document is not open: ${handle.id}"
+            )
+    }
+
+    private fun checkPageIndex(
+        pageIndex: Int,
+        pageCount: Int
+    ) {
+        require(pageIndex in 0 until pageCount) {
+            "Invalid page index $pageIndex. Page count: $pageCount"
+        }
+    }
+
+    private class OpenPdfDocument(
+        val source: DocumentSource,
+        val renderer: PdfRenderer,
+        val pdfDocument: PDDocument
+    ) : Closeable {
+
+        private val lock = Any()
+        private var closed = false
+
+        fun <T> useLocked(
+            block: OpenPdfDocument.() -> T
+        ): T {
+            synchronized(lock) {
+                check(!closed) {
+                    "PDF document is closed: ${source.displayName}"
+                }
+
+                return block()
+            }
+        }
+
+        override fun close() {
+            synchronized(lock) {
+                if (closed) {
+                    return
+                }
+
+                closed = true
+
+                try {
+                    renderer.close()
+                } finally {
+                    pdfDocument.close()
+                }
+            }
+        }
+    }
+
+    private class PositionedTextExtractor {
+
+        fun extract(
+            document: PDDocument,
+            pageIndex: Int
+        ): PageText {
+            val stripper = CharacterCollector()
+
+            stripper.startPage = pageIndex + 1
+            stripper.endPage = pageIndex + 1
+            stripper.sortByPosition = false
+            stripper.getText(document)
+
+            return stripper.result(pageIndex)
+        }
+    }
+
+    private class CharacterCollector : PDFTextStripper() {
+
+        private val positioned = ArrayList<PositionedCharacter>()
+
+        override fun processTextPosition(text: TextPosition) {
+            val unicode = text.unicode ?: return
+
+            if (unicode.isEmpty()) {
+                return
+            }
+
+            val x = text.xDirAdj
+            val y = text.yDirAdj
+            val width = max(0f, text.widthDirAdj)
+
+            val verticalBounds = fontVerticalBounds(text)
+            val yScale = abs(text.textMatrix.scalingFactorY)
+
+            val rawTop = y - verticalBounds.second * yScale
+            val rawBottom = y - verticalBounds.first * yScale
+
+            val top = min(rawTop, rawBottom)
+            val bottom = max(rawTop, rawBottom)
+
+            var offset = 0
+
+            unicode.codePoints().forEach { codePoint ->
+                val codePointLength = Character.charCount(codePoint)
+
+                val ratioStart =
+                    offset.toFloat() / unicode.length.toFloat()
+
+                val ratioEnd =
+                    (offset + codePointLength).toFloat() /
+                        unicode.length.toFloat()
+
+                val charLeft = x + width * ratioStart
+                val charRight = x + width * ratioEnd
+
+                positioned += PositionedCharacter(
+                    codePoint = codePoint,
+                    rect = TextRect(
+                        left = charLeft.toDouble(),
+                        top = top.toDouble(),
+                        right = charRight.toDouble(),
+                        bottom = bottom.toDouble()
+                    )
+                )
+
+                offset += codePointLength
+            }
+        }
+
+        private fun fontVerticalBounds(
+            text: TextPosition
+        ): Pair<Float, Float> {
+            val font = text.font
+            val boundingBox = font.boundingBox
+
+            val lowerLeftY = boundingBox.lowerLeftY
+            val upperRightY = boundingBox.upperRightY
+
+            if (font is PDType3Font) {
+                val fontMatrix = font.fontMatrix
+
+                val lower =
+                    fontMatrix.transformPoint(
+                        0f,
+                        lowerLeftY
+                    ).y
+
+                val upper =
+                    fontMatrix.transformPoint(
+                        0f,
+                        upperRightY
+                    ).y
+
+                return min(lower, upper) to max(lower, upper)
+            }
+
+            val scale = 1f / 1000f
+
+            val lower = lowerLeftY * scale
+            val upper = upperRightY * scale
+
+            return min(lower, upper) to max(lower, upper)
+        }
+
+
+        fun result(pageIndex: Int): PageText {
+            val ordered = positioned.sortedWith(
+                compareBy<PositionedCharacter> {
+                    it.rect.top
+                }.thenBy {
+                    it.rect.left
+                }
+            )
+
+            val text = StringBuilder()
+            val characters = ArrayList<CharacterGeometry>()
+
+            var previous: PositionedCharacter? = null
+
+            ordered.forEach { current ->
+                val previousCharacter = previous
+
+                if (previousCharacter != null) {
+                    val verticalDistance =
+                        abs(
+                            current.rect.top -
+                                previousCharacter.rect.top
+                        )
+
+                    val previousHeight =
+                        previousCharacter.rect.height
+
+                    val sameLine =
+                        verticalDistance <= previousHeight * 0.5
+
+                    if (!sameLine) {
+                        val characterIndex = text.length
+
+                        text.append('\n')
+
+                        characters += CharacterGeometry(
+                            characterIndex = characterIndex,
+                            codePoint = '\n'.code,
+                            rect = TextRect(
+                                left = previousCharacter.rect.left,
+                                top = previousCharacter.rect.bottom,
+                                right = previousCharacter.rect.left,
+                                bottom = previousCharacter.rect.bottom
+                            )
+                        )
+                    } else {
+                        val horizontalGap =
+                            current.rect.left -
+                                previousCharacter.rect.right
+
+                        val estimatedSpace =
+                            max(
+                                previousCharacter.rect.height * 0.20,
+                                1.0
+                            )
+
+                        if (horizontalGap > estimatedSpace) {
+                            val characterIndex = text.length
+
+                            text.append(' ')
+
+                            characters += CharacterGeometry(
+                                characterIndex = characterIndex,
+                                codePoint = ' '.code,
+                                rect = TextRect(
+                                    left = previousCharacter.rect.right,
+                                    top = previousCharacter.rect.top,
+                                    right = max(previousCharacter.rect.right, current.rect.left),
+                                    bottom = previousCharacter.rect.bottom
+                                )
+                            )
+                        }
+                    }
+                }
+
+                val characterIndex = text.length
+
+                text.appendCodePoint(current.codePoint)
+
+                val codePointLength =
+                    Character.charCount(current.codePoint)
+
+                characters += CharacterGeometry(
+                    characterIndex = characterIndex,
+                    codePoint = current.codePoint,
+                    rect = current.rect
+                )
+
+                for (continuation in 1 until codePointLength) {
+                    characters += CharacterGeometry(
+                        characterIndex = characterIndex + continuation,
+                        codePoint = current.codePoint,
+                        rect = current.rect
+                    )
+                }
+
+                previous = current
+            }
+
+            check(characters.size == text.length) {
+                "Character geometry map mismatch: characters=${characters.size}, textLength=${text.length}"
+            }
+
+            return PageText(
+                pageIndex = pageIndex,
+                text = text.toString(),
+                characters = characters
+            )
+        }
+    }
+    private data class PositionedCharacter(
+        val codePoint: Int,
+        val rect: TextRect
+    )
+
+    private data class OcrBitmapAndScale(
+        val bitmap: Bitmap,
+        val coordinateScaleX: Double,
+        val coordinateScaleY: Double
+    )
+}
+
+private fun PageText.hasUsableText(): Boolean {
+    return characters.any { character ->
+        character.codePoint != ' '.code &&
+            character.codePoint != '\n'.code &&
+            !Character.isWhitespace(character.codePoint)
+    }
+}
+
+private fun List<TextRect>.mergeAdjacentRects(): List<TextRect> {
+    if (isEmpty()) {
+        return emptyList()
+    }
+
+    val sorted = sortedWith(
+        compareBy<TextRect> { it.top }
+            .thenBy { it.left }
+    )
+
+    val result = ArrayList<TextRect>()
+
+    sorted.forEach { current ->
+        val previous = result.lastOrNull()
+
+        if (previous == null) {
+            result += current
+            return@forEach
+        }
+
+        val sameLine =
+            abs(current.top - previous.top) <=
+                max(previous.height, current.height) * 0.5
+
+        val touching =
+            current.left <= previous.right + 1.5
+
+        if (sameLine && touching) {
+            result[result.lastIndex] = TextRect(
+                left = minOf(previous.left, current.left),
+                top = minOf(previous.top, current.top),
+                right = maxOf(previous.right, current.right),
+                bottom = maxOf(previous.bottom, current.bottom)
+            )
+        } else {
+            result += current
+        }
+    }
+
+    return result
+}
+
+========== OCR ENGINE: REMAINING IMPLEMENTATION ==========
+        return overlap / smallerArea >= SAME_SYMBOL_OVERLAP
+    }
+
+    private fun intersectionArea(
+        first: TextRect,
+        second: TextRect
+    ): Double {
+        val left = maxOf(first.left, second.left)
+        val top = maxOf(first.top, second.top)
+        val right = minOf(first.right, second.right)
+        val bottom = minOf(first.bottom, second.bottom)
+
+        if (right <= left || bottom <= top) {
+            return 0.0
+        }
+
+        return (right - left) * (bottom - top)
+    }
+
+    private fun buildPageText(
+        pageIndex: Int,
+        characters: List<Candidate>
+    ): PageText {
+        val text = StringBuilder()
+        val geometry = ArrayList<CharacterGeometry>()
+
+        var previous: Candidate? = null
+
+        for (current in characters) {
+            val previousCharacter = previous
+
+            if (previousCharacter != null) {
+                val verticalDistance =
+                    kotlin.math.abs(
+                        current.rect.top -
+                            previousCharacter.rect.top
+                    )
+
+                val previousHeight =
+                    previousCharacter.rect.height
+
+                val sameLine =
+                    verticalDistance <=
+                        previousHeight * SAME_LINE_VERTICAL_FACTOR
+
+                if (!sameLine) {
+                    appendGeometry(
+                        text = text,
+                        geometry = geometry,
+                        codePoint = '\n'.code,
+                        rect = TextRect(
+                            left = previousCharacter.rect.left,
+                            top = previousCharacter.rect.bottom,
+                            right = previousCharacter.rect.left,
+                            bottom = previousCharacter.rect.bottom
+                        )
+                    )
+                } else if (
+                    shouldInsertSpace(
+                        previous = previousCharacter,
+                        current = current
+                    )
+                ) {
+                    appendGeometry(
+                        text = text,
+                        geometry = geometry,
+                        codePoint = ' '.code,
+                        rect = TextRect(
+                            left = previousCharacter.rect.right,
+                            top = previousCharacter.rect.top,
+                            right =
+                                maxOf(
+                                    previousCharacter.rect.right,
+                                    current.rect.left
+                                ),
+                            bottom = previousCharacter.rect.bottom
+                        )
+                    )
+                }
+            }
+
+            appendGeometry(
+                text = text,
+                geometry = geometry,
+                codePoint = current.codePoint,
+                rect = current.rect
+            )
+
+            previous = current
+        }
+
+        check(geometry.size == text.length) {
+            "OCR character geometry mismatch: " +
+                "characters=${geometry.size}, " +
+                "textLength=${text.length}"
+        }
+
+        return PageText(
+            pageIndex = pageIndex,
+            text = text.toString(),
+            characters = geometry
+        )
+    }
+
+    private fun shouldInsertSpace(
+        previous: Candidate,
+        current: Candidate
+    ): Boolean {
+        if (isCjkLike(previous.codePoint) &&
+            isCjkLike(current.codePoint)
+        ) {
+            return false
+        }
+
+        val horizontalGap =
+            current.rect.left -
+                previous.rect.right
+
+        if (horizontalGap <= 0.0) {
+            return false
+        }
+
+        val estimatedSpace =
+            maxOf(
+                previous.rect.height * SPACE_WIDTH_FACTOR,
+                1.0
+            )
+
+        return horizontalGap > estimatedSpace
+    }
+
+    private fun isCjkLike(codePoint: Int): Boolean {
+        return codePoint in 0x3040..0x309F ||   // Hiragana
+            codePoint in 0x30A0..0x30FF ||       // Katakana
+            codePoint in 0x3400..0x4DBF ||       // CJK Extension A
+            codePoint in 0x4E00..0x9FFF ||       // CJK Unified
+            codePoint in 0xAC00..0xD7AF          // Hangul
+    }
+
+    private fun appendGeometry(
+        text: StringBuilder,
+        geometry: MutableList<CharacterGeometry>,
+        codePoint: Int,
+        rect: TextRect
+    ) {
+        val characterIndex = text.length
+
+        text.appendCodePoint(codePoint)
+
+        val codePointLength =
+            Character.charCount(codePoint)
+
+        geometry += CharacterGeometry(
+            characterIndex = characterIndex,
+            codePoint = codePoint,
+            rect = rect
+        )
+
+        for (continuation in 1 until codePointLength) {
+            geometry += CharacterGeometry(
+                characterIndex = characterIndex + continuation,
+                codePoint = codePoint,
+                rect = rect
+            )
+        }
+    }
+
+    override fun close() {
+        recognizers.forEach { spec ->
+            runCatching {
+                spec.recognizer.close()
+            }.onFailure { error ->
+                Log.w(
+                    TAG,
+                    "Unable to close OCR recognizer ${spec.name}",
+                    error
+                )
+            }
+        }
+    }
+
+    private suspend fun <T> Task<T>.awaitTask(): T =
+        suspendCancellableCoroutine { continuation ->
+            addOnCompleteListener(
+                OnCompleteListener { task ->
+                    if (task.isCanceled) {
+                        continuation.resumeWithException(
+                            CancellationException(
+                                "ML Kit OCR task was cancelled"
+                            )
+                        )
+                    } else {
+                        val exception = task.exception
+
+                        if (exception != null) {
+                            continuation.resumeWithException(
+                                exception
+                            )
+                        } else {
+                            val result = task.result
+
+                            if (result == null) {
+                                continuation.resumeWithException(
+                                    IllegalStateException(
+                                        "ML Kit OCR returned a null result"
+                                    )
+                                )
+                            } else {
+                                continuation.resume(result)
+                            }
+                        }
+                    }
+                }
+            )
+        }
+}
+
+========== OCR INTERFACE AND RESULT MODELS ==========
+package com.smartnotes.document.pdf.ocr
+
+import android.graphics.Bitmap
+import com.smartnotes.core.model.PageText
+
+interface OcrEngine {
+
+    suspend fun recognize(
+        bitmap: Bitmap,
+        pageIndex: Int,
+        coordinateScaleX: Double,
+        coordinateScaleY: Double
+    ): PageText
+
+    fun close()
+}
+package com.smartnotes.document.pdf.ocr
+
+import com.smartnotes.core.model.TextRect
+
+data class OcrCharacter(
+    val codePoint: Int,
+    val rect: TextRect,
+    val confidence: Float,
+    val priority: Int
+)
+
+data class OcrLine(
+    val characters: List<OcrCharacter>
+)
+
+========== PAGE TEXT AND GEOMETRY MODELS ==========
+53-    val projectId: ProjectId,
+54-    val displayName: String,
+55-    val sourceUri: String,
+56-    val type: DocumentType,
+57-    val createdAtEpochMillis: Long,
+58-    val updatedAtEpochMillis: Long
+59-)
+60-
+61:data class TextRect(
+62-    val left: Double,
+63-    val top: Double,
+64-    val right: Double,
+65-    val bottom: Double
+66-) {
+67-    init {
+68-        require(left <= right)
+69-        require(top <= bottom)
+70-    }
+71-
+72-    val width: Double
+73-        get() = right - left
+74-
+75-    val height: Double
+76-        get() = bottom - top
+77-}
+78-
+79:data class TextRange(
+80-    val startCharacter: Int,
+81-    val endCharacter: Int
+82-) {
+83-    init {
+84-        require(startCharacter >= 0)
+85-        require(endCharacter >= startCharacter)
+86-    }
+87-
+88-    val length: Int
+89-        get() = endCharacter - startCharacter
+90-}
+91-
+92:data class CharacterGeometry(
+93-    val characterIndex: Int,
+94-    val codePoint: Int,
+95-    val rect: TextRect
+96-) {
+97-    init {
+98-        require(characterIndex >= 0)
+99-        require(codePoint >= 0)
+100-    }
+101-}
+102-
+103:data class PageText(
+104-    val pageIndex: Int,
+105-    val text: String,
+106-    val characters: List<CharacterGeometry>
+107-) {
+108-    init {
+109-        require(pageIndex >= 0)
+110-
+111-        require(
+112-            characters.zipWithNext().all { (first, second) ->
+113-                second.characterIndex == first.characterIndex + 1
+114-            }
+115-        )
+116-    }
+117-}
+118-
+119-data class SourceAnchor(
+120-    val documentId: DocumentId,
+121-    val pageIndex: Int,
+122-    val range: TextRange,
+123-    val selectedText: String,
+124-    val rectangles: List<TextRect>,
+125-    val contextBefore: String = "",
+126-    val contextAfter: String = "",
+127-    val textFingerprint: String = ""
+128-) {
+129-    init {
+130-        require(pageIndex >= 0)
+131-        require(selectedText.isNotEmpty())
+132-        require(rectangles.isNotEmpty())
+133-    }
+134-}
+135-
+136-enum class WorkspaceObjectType {
+137-    EXCERPT,
+138-    NOTE,
+139-    IMAGE,
+140-    GROUP
+141-}
+142-
+143-data class WorkspaceBounds(
+144-    val x: Double,
+145-    val y: Double,
+146-    val width: Double,
+147-    val height: Double
+148-) {
+149-    init {
+150-        require(width > 0.0)
+151-        require(height > 0.0)
+152-    }
+153-
+154-    val right: Double
+155-        get() = x + width
+156-
+157-    val bottom: Double
+158-        get() = y + height
+
+========== DOCUMENT OPENING AND BACKGROUND EXTRACTION ==========
+82-            SupervisorJob() +
+83-                Dispatchers.Main.immediate
+84-        )
+85-
+86-    private var selectedConnection: WorkspaceConnection? = null
+87-
+88-    private lateinit var statusText: TextView
+89-    private lateinit var openButton: Button
+90-    private lateinit var projectsButton: Button
+91-    private lateinit var workspaceRoot: LinearLayout
+92-    private var pendingProjectId: ProjectId? = null
+93-    private var selectedCatalogProject: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject? = null
+94-    private enum class AppScreen { PROJECT_LIBRARY, PROJECT_DOCUMENTS, WORKSPACE }
+95-    private var currentScreen = AppScreen.PROJECT_LIBRARY
+96-    private lateinit var addExcerptButton: Button
+97-    private lateinit var selectToolButton: Button
+98-    private lateinit var penToolButton: Button
+99-    private lateinit var highlightToolButton: Button
+100-    private lateinit var eraserToolButton: Button
+101-    private lateinit var undoButton: Button
+102-    private lateinit var redoButton: Button
+103-    private lateinit var linkToolButton: Button
+104-    private lateinit var deleteLinkButton: Button
+105-    private lateinit var progressBar: ProgressBar
+106-    private lateinit var documentViewport: DocumentViewport
+107-    private lateinit var workspaceView: WorkspaceView
+108-    private lateinit var connectionOverlay: ConnectionOverlayView
+109-
+110-    private val documentEngine by lazy {
+111-        PdfDocumentEngine(applicationContext)
+112-    }
+113-
+114-    private var documentHandle: DocumentHandle? = null
+115-
+116-    private var documentRenderJob: Job? = null
+117:    private var documentTextJob: Job? = null
+118-
+119-    private var highResolutionRenderJob: Job? = null
+120-
+121-    private var loadedPageCount: Int = 0
+122-
+123-    private var linkMode = false
+124-    private var linkStartEndpoint: WorkspaceConnectionEndpoint? = null
+125-
+126-    private var renderedPageIndex: Int = -1
+127-
+128-    private val pageTexts =
+129-        ArrayList<com.smartnotes.core.model.PageText>()
+130-
+131-    private var currentProjectId:
+132-        ProjectId? = null
+133-
+134-    private var currentDocumentId:
+135-        DocumentId? = null
+136-
+137-    private var currentSelection:
+138-        SelectionResult? = null
+139-
+140-    private enum class AnnotationHistorySurface {
+141-        DOCUMENT,
+142-        WORKSPACE
+143-    }
+144-
+145-    private var lastAnnotationHistorySurface:
+146-        AnnotationHistorySurface? = null
+147-
+148-    private val workspacePersistence by lazy {
+149-        WorkspacePersistence(applicationContext)
+150-    }
+151-
+152-    private val projectCatalogPersistence by lazy {
+153-        ProjectCatalogPersistence(applicationContext)
+154-    }
+155-
+156-    private val workspaceConnections =
+157-        ArrayList<WorkspaceConnection>()
+158-
+159-    private var currentSourceUri:
+160-        String? = null
+161-
+162-    private var currentDisplayName:
+163-        String? = null
+164-
+165-    override fun onCreate(
+166-        savedInstanceState: Bundle?
+167-    ) {
+168-        super.onCreate(savedInstanceState)
+169-
+170-        buildReaderUi()
+171-        showProjectLibrary()
+172-    }
+173-
+174-    @Deprecated("Use OnBackPressedDispatcher when migrating navigation.")
+175-    override fun onBackPressed() {
+176-        when (currentScreen) {
+177-            AppScreen.WORKSPACE -> {
+178-                saveWorkspaceState()
+179-
+180-                // Saving the workspace updates the project catalog. Reload
+181-                // the project so newly added PDFs appear in its document list.
+182-                val previousProjectId = selectedCatalogProject?.id
+183-                val refreshedProject =
+184-                    previousProjectId?.let { id ->
+185-                        projectCatalogPersistence.listProjects()
+186-                            ?.firstOrNull { it.id == id }
+187-                    }
+188-
+189-                selectedCatalogProject = refreshedProject
+190-                if (refreshedProject != null) {
+191-                    showProjectDocuments(refreshedProject)
+192-                } else {
+193-                    showProjectLibrary()
+194-                }
+195-            }
+196-            AppScreen.PROJECT_DOCUMENTS -> showProjectLibrary()
+197-            AppScreen.PROJECT_LIBRARY -> super.onBackPressed()
+198-        }
+199-    }
+200-
+201-    private fun buildReaderUi() {
+202-        val root =
+203-            LinearLayout(this).apply {
+204-                orientation =
+205-                    LinearLayout.VERTICAL
+206-
+207-                setBackgroundColor(screenBackgroundColor())
+208-            }
+209-
+210-        val toolbar =
+211-            LinearLayout(this).apply {
+212-                orientation = LinearLayout.HORIZONTAL
+213-                gravity = Gravity.CENTER_VERTICAL
+214-                setPadding(dp(14), dp(10), dp(14), dp(10))
+215-                background = roundedSurface(
+216-                    screenSurfaceColor(),
+217-                    screenBorderColor(),
+--
+2765-        workspaceView.resetCamera()
+2766-
+2767-        workspaceConnections.clear()
+2768-        connectionOverlay.setConnections(
+2769-            emptyList()
+2770-        )
+2771-
+2772-        documentViewport.clearPages()
+2773-
+2774-        clearRenderedBitmaps()
+2775-
+2776-        activityScope.launch {
+2777-            var openedHandle:
+2778-                DocumentHandle? = null
+2779-
+2780-            try {
+2781-                documentHandle?.let {
+2782-                    previousHandle ->
+2783-                    withContext(
+2784-                        Dispatchers.IO
+2785-                    ) {
+2786-                        documentEngine.close(
+2787-                            previousHandle
+2788-                        )
+2789-                    }
+2790-                }
+2791-
+2792-                documentHandle =
+2793-                    null
+2794-
+2795-                val result =
+2796-                    withContext(
+2797-                        Dispatchers.IO
+2798-                    ) {
+2799-                        val handle =
+2800:                            documentEngine.open(
+2801-                                DocumentSource(
+2802-                                    uri =
+2803-                                        uri.toString(),
+2804-                                    displayName =
+2805-                                        resolveDisplayName(
+2806-                                            uri
+2807-                                        )
+2808-                                )
+2809-                            )
+2810-
+2811-                        openedHandle =
+2812-                            handle
+2813-
+2814-                        val pageCount =
+2815-                            documentEngine.pageCount(
+2816-                                handle
+2817-                            )
+2818-
+2819-                        require(
+2820-                            pageCount > 0
+2821-                        ) {
+2822-                            "The selected PDF contains no pages."
+2823-                        }
+2824-
+2825-                        handle to pageCount
+2826-                    }
+2827-
+2828-                documentHandle =
+2829-                    result.first
+2830-
+2831-                openedHandle =
+2832-                    null
+2833-
+2834-                val handle =
+2835-                    result.first
+2836-
+2837-                val pageCount =
+2838-                    result.second
+2839-
+2840-                  documentRenderJob?.cancel()
+2841-                  documentRenderJob = null
+2842-
+2843-                  loadedPageCount = pageCount
+2844-                  renderedPageIndex = -1
+2845-
+2846-                  statusText.text =
+2847-                      "Preparing $pageCount pages…"
+2848-
+2849-                  val pageSizes =
+2850-                      withContext(
+2851-                          Dispatchers.IO
+2852-                      ) {
+2853-                          documentEngine.pageSizes(
+2854-                              handle
+2855-                          )
+2856-                      }
+2857-
+2858-                  require(
+2859-                      pageSizes.size == pageCount
+2860-                  ) {
+2861-                      "PDF page-size metadata is inconsistent."
+2862-                  }
+2863-
+2864-
+2865-                  // Cancel work belonging to the previously opened document.
+2866:                  documentTextJob?.cancel()
+2867:                  documentTextJob = null
+2868-
+2869-                  documentRenderJob?.cancel()
+2870-                  documentRenderJob = null
+2871-
+2872-                  loadedPageCount = pageCount
+2873-                  renderedPageIndex = -1
+2874-
+2875-                  statusText.text = "Preparing $pageCount pages…"
+2876-
+2877-                  // Install page geometry immediately, with empty text.
+2878-                  // OCR must not block the first visible page.
+2879-                  pageTexts.clear()
+2880-
+2881-                  repeat(pageCount) { pageIndex ->
+2882-                      pageTexts += com.smartnotes.core.model.PageText(
+2883-                          pageIndex = pageIndex,
+2884-                          text = "",
+2885-                          characters = emptyList()
+2886-                      )
+2887-                  }
+2888-
+2889-                  val pages = pageSizes.map { pageSize ->
+2890-                      DocumentViewport.Page(
+2891-                          widthPixels = pageSize.widthPixels,
+2892-                          heightPixels = pageSize.heightPixels,
+2893-                          text = pageTexts[pageSize.pageIndex],
+2894-                          bitmap = null
+2895-                      )
+2896-                  }
+2897-
+2898-                  documentViewport.setPages(pages)
+2899-
+2900-                  statusText.text = "Rendering page 1 of $pageCount…"
+2901-
+2902-                  val firstPageBitmap = withContext(Dispatchers.IO) {
+2903-                      documentEngine.render(
+2904-                          handle,
+2905-                          0,
+2906-                          RenderViewport(
+2907-                              widthPixels = RENDER_WIDTH_PIXELS,
+2908-                              heightPixels = RENDER_HEIGHT_PIXELS,
+2909-                              scale = 1.0f
+2910-                          )
+2911-                      ).bitmap
+2912-                  }
+2913-
+2914-                  if (documentHandle != handle) {
+2915-                      if (!firstPageBitmap.isRecycled) {
+2916-                          firstPageBitmap.recycle()
+2917-                      }
+2918-                      return@launch
+2919-                  }
+2920-
+2921-                  documentViewport.setPageBitmap(
+2922-                      pageIndex = 0,
+2923-                      bitmap = firstPageBitmap
+2924-                  )
+2925-
+2926-                  renderedPageIndex = 0
+2927-                  openButton.isEnabled = true
+2928-                  progressBar.visibility = ProgressBar.GONE
+2929-
+2930-                  statusText.text =
+2931-                      "Page 1 of $pageCount • Text extraction pending"
+2932-
+2933-                  android.util.Log.i(
+2934-                      "DocumentWorkspace",
+2935-                      "PDF_FIRST_PAGE_READY pages=$pageCount"
+2936-                  )
+2937-
+2938-                  // Extract text after the first page has become visible.
+2939-                  // Text updates do not replace pages or recycle bitmaps.
+2940:                  documentTextJob = activityScope.launch(Dispatchers.IO) {
+2941-                      try {
+2942-                          for (pageIndex in 0 until pageCount) {
+2943-                              if (!isActive || documentHandle != handle) {
+2944-                                  break
+2945-                              }
+2946-
+2947-                              withContext(Dispatchers.Main.immediate) {
+2948-                                  if (documentHandle == handle) {
+2949-                                      statusText.text =
+2950-                                          "Reading text: page " +
+2951-                                          "${pageIndex + 1} of $pageCount…"
+2952-                                  }
+2953-                              }
+2954-
+2955-                              val extractedText =
+2956:                                  documentEngine.extractText(handle, pageIndex)
+2957-
+2958-                              if (!isActive || documentHandle != handle) {
+2959-                                  break
+2960-                              }
+2961-
+2962-                              withContext(Dispatchers.Main.immediate) {
+2963-                                  if (
+2964-                                      documentHandle == handle &&
+2965-                                      pageIndex in pageTexts.indices
+2966-                                  ) {
+2967-                                      pageTexts[pageIndex] = extractedText
+2968-
+2969:                                      documentViewport.setPageText(
+2970-                                          pageIndex = pageIndex,
+2971-                                          pageText = extractedText
+2972-                                      )
+2973-
+2974-                                      android.util.Log.i(
+2975-                                          "DocumentWorkspace",
+2976-                                          "PAGE_TEXT_READY page=$pageIndex " +
+2977-                                          "textLength=${extractedText.text.length} " +
+2978-                                          "characters=${extractedText.characters.size}"
+2979-                                      )
+2980-                                  }
+2981-                              }
+2982-                          }
+2983-
+2984-                          withContext(Dispatchers.Main.immediate) {
+2985-                              if (documentHandle == handle) {
+2986-                                  val totalCharacters =
+2987-                                      pageTexts.sumOf { it.text.length }
+2988-
+2989-                                  statusText.text =
+2990-                                      "Text extraction complete • " +
+2991-                                      "$totalCharacters text chars"
+2992-
+2993-                                  android.util.Log.i(
+2994-                                      "DocumentWorkspace",
+2995-                                      "PDF_TEXT_EXTRACTION_COMPLETE " +
+2996-                                      "pages=$pageCount " +
+2997-                                      "characters=$totalCharacters"
+2998-                                  )
+2999-                              }
+3000-                          }
+3001-                      } catch (cancelled: CancellationException) {
+3002-                          android.util.Log.i(
+3003-                              "DocumentWorkspace",
+3004-                              "PDF_TEXT_EXTRACTION_CANCELLED"
+3005-                          )
+3006-                          throw cancelled
+3007-                      } catch (textError: Exception) {
+3008-                          android.util.Log.e(
+3009-                              "DocumentWorkspace",
+3010-                              "PDF_TEXT_EXTRACTION_FAILED",
+3011-                              textError
+3012-                          )
+3013-
+3014-                          withContext(Dispatchers.Main.immediate) {
+3015-                              if (documentHandle == handle) {
+3016-                                  statusText.text =
+3017-                                      "PDF opened; text extraction failed. " +
+3018-                                      "Check the log."
+3019-                              }
+3020-                          }
+3021-                      }
+3022-                  }
+3023-
+3024-                  // Render the remaining pages independently of OCR.
+3025-                  documentRenderJob = activityScope.launch(Dispatchers.IO) {
+3026-                      try {
+3027-                          for (pageIndex in 1 until pageCount) {
+3028-                              if (!isActive || documentHandle != handle) {
+3029-                                  break
+3030-                              }
+3031-
+3032-                              val renderedPage = documentEngine.render(
+3033-                                  handle,
+3034-                                  pageIndex,
+3035-                                  RenderViewport(
+3036-                                      widthPixels = RENDER_WIDTH_PIXELS,
+3037-                                      heightPixels = RENDER_HEIGHT_PIXELS,
+3038-                                      scale = 1.0f
+3039-                                  )
+3040-                              )
+3041-
+3042-                              withContext(Dispatchers.Main.immediate) {
+3043-                                  if (
+3044-                                      documentHandle == handle &&
+3045-                                      pageIndex < loadedPageCount &&
+3046-                                      documentViewport.currentZoom() <= 1.05f
+3047-                                  ) {
+3048-                                      documentViewport.setPageBitmap(
+3049-                                          pageIndex = pageIndex,
+3050-                                          bitmap = renderedPage.bitmap
+3051-                                      )
+3052-
+3053-                                      renderedPageIndex = pageIndex
+3054-                                  } else {
+3055-                                      if (!renderedPage.bitmap.isRecycled) {
+3056-                                          renderedPage.bitmap.recycle()
+3057-                                      }
+3058-                                  }
+3059-                              }
+3060-                          }
+3061-
+3062-                          android.util.Log.i(
+3063-                              "DocumentWorkspace",
+3064-                              "PDF_BACKGROUND_RENDER_COMPLETE pages=$pageCount"
+3065-                          )
+3066-                      } catch (cancelled: CancellationException) {
+3067-                          android.util.Log.i(
+3068-                              "DocumentWorkspace",
+3069-                              "PDF_BACKGROUND_RENDER_CANCELLED"
+--
+3364-                                documentViewport.setPageBitmap(
+3365-                                    pageIndex =
+3366-                                        pageIndex,
+3367-                                    bitmap =
+3368-                                        renderedPage.bitmap
+3369-                                )
+3370-                            } else {
+3371-                                if (
+3372-                                    !renderedPage.bitmap.isRecycled
+3373-                                ) {
+3374-                                    renderedPage.bitmap.recycle()
+3375-                                }
+3376-                            }
+3377-                        }
+3378-                    }
+3379-                } catch (
+3380-                    error: CancellationException
+3381-                ) {
+3382-                    throw error
+3383-                } catch (
+3384-                    error: Throwable
+3385-                ) {
+3386-                    android.util.Log.e(
+3387-                        "DocumentWorkspace",
+3388-                        "HIGH_RESOLUTION_PDF_RENDER_FAILED",
+3389-                        error
+3390-                    )
+3391-                }
+3392-            }
+3393-    }
+3394-
+3395-    private fun clearRenderedBitmaps() {
+3396-        documentRenderJob?.cancel()
+3397-        documentRenderJob = null
+3398-
+3399:        documentTextJob?.cancel()
+3400:        documentTextJob = null
+3401-
+3402-        highResolutionRenderJob?.cancel()
+3403-        highResolutionRenderJob = null
+3404-
+3405-        loadedPageCount = 0
+3406-        renderedPageIndex = -1
+3407-
+3408-        pageTexts.clear()
+3409-    }
+3410-
+3411-    private fun resolveDisplayName(
+3412-        uri: Uri
+3413-    ): String {
+3414-        val projection =
+3415-            arrayOf(
+3416-                android.provider.OpenableColumns
+3417-                    .DISPLAY_NAME
+3418-            )
+3419-
+3420-        contentResolver.query(
+3421-            uri,
+3422-            projection,
+3423-            null,
+3424-            null,
+3425-            null
+3426-        )?.use {
+3427-            cursor ->
+3428-            if (
+3429-                cursor.moveToFirst()
+3430-            ) {
+3431-                val index =
+3432-                    cursor.getColumnIndex(
+3433-                        android.provider.OpenableColumns
+3434-                            .DISPLAY_NAME
+3435-                    )
+3436-
+3437-                if (index >= 0) {
+3438-                    val name =
+3439-                        cursor.getString(
+3440-                            index
+3441-                        )
+3442-
+3443-                    if (
+3444-                        !name.isNullOrBlank()
+3445-                    ) {
+3446-                        return name
+3447-                    }
+3448-                }
+3449-            }
+3450-        }
+3451-
+3452-        return uri.lastPathSegment
+3453-            ?.substringAfterLast('/')
+3454-            ?.ifBlank {
+3455-                null
+3456-            }
+3457-            ?: "PDF document"
+3458-    }
+3459-
+3460-    private fun saveWorkspaceState() {
+3461-        val projectId =
+3462-            currentProjectId ?: return
+3463-
+3464-        val documentId =
+3465-            currentDocumentId ?: return
+3466-
+3467-        val sourceUri =
+3468-            currentSourceUri ?: return
+3469-
+3470-        val displayName =
+3471-            currentDisplayName ?: return
+3472-
+3473-        val camera =
+3474-            workspaceView.exportCameraState()
+3475-
+3476-        val state =
+3477-            PersistedWorkspaceState(
+3478-                projectId =
+3479-                    projectId,
+3480-                documentId =
+3481-                    documentId,
+3482-                sourceUri =
+3483-                    sourceUri,
+3484-                displayName =
+3485-                    displayName,
+3486-                cameraX =
+3487-                    camera.first,
+3488-                cameraY =
+3489-                    camera.second,
+3490-                zoom =
+3491-                    camera.third,
+3492-                objects =
+3493-                    workspaceView.exportPersistenceState(),
+3494-                connections =
+3495-                    workspaceConnections.map { connection ->
+3496-                        PersistedWorkspaceConnection(
+3497-                            id = connection.id,
+3498-                            projectId = connection.projectId,
+3499-                            from = connection.from,
+3500-                            to = connection.to,
+
+========== PDF SAVE / EXPORT IMPLEMENTATIONS ==========
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:40:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:111:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:2461:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt:3539:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt:755:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt.m3-document-strokes-backup:487:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt.backup_20260923_231631:510:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt.backup_perf_20260924_103030:573:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt.before-ondraw-repair:699:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt.before-final-ondraw-repair:699:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt.bak:699:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt.before-adaptive-pdf:735:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/workspace/WorkspaceView.kt:724:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/workspace/ConnectionOverlayView.kt:360:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/workspace/WorkspaceView.kt.m3refine.bak:490:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/workspace/WorkspaceView.kt.m3-finish-backup:490:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/workspace/WorkspaceView.kt.connection-methods-backup:490:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/workspace/WorkspaceView.kt.before-ink-navigation:689:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/workspace/WorkspaceView.kt.before-canvas-performance-20261024-220527:707:        canvas.save()
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt:182:    fun save(state: PersistedWorkspaceState) {
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt:537:        save(legacyState)
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt:581:            save(matchingProjectState)
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt:595:        save(activeState)
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt.m3-finish-backup:131:    fun save(state: PersistedWorkspaceState) {
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt.m3-document-strokes-backup:134:    fun save(state: PersistedWorkspaceState) {
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt.phase2.bak:155:    fun save(state: PersistedWorkspaceState) {
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt.phase2-real.bak:155:    fun save(state: PersistedWorkspaceState) {
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt.before-project-snapshots-20261009-225737:179:    fun save(state: PersistedWorkspaceState) {
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt.before-document-snapshots-20261009-230411:180:    fun save(state: PersistedWorkspaceState) {
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt.before-document-snapshots-20261009-230411:510:        save(legacyState)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3refine.bak:29:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3refine.bak:74:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3refine.bak:1068:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3refine.bak:1590:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3-finish-backup:33:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3-finish-backup:79:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3-finish-backup:1121:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3-finish-backup:1675:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.connection-methods-backup:34:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.connection-methods-backup:80:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.connection-methods-backup:1166:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.connection-methods-backup:1717:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3-document-strokes-backup:34:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3-document-strokes-backup:80:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3-document-strokes-backup:1234:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.m3-document-strokes-backup:1785:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.backup_20260923_231631:37:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.backup_20260923_231631:86:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.backup_20260923_231631:1401:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.backup_20260923_231631:2001:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.backup_perf_20260924_103030:37:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.backup_perf_20260924_103030:86:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.backup_perf_20260924_103030:1401:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.backup_perf_20260924_103030:2005:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.phase2.bak:37:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.phase2.bak:87:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.phase2.bak:1405:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.phase2.bak:2149:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.phase2-real.bak:37:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.phase2-real.bak:87:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.phase2-real.bak:1405:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.phase2-real.bak:2149:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-floating-link-toolbar.bak:37:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-floating-link-toolbar.bak:87:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-floating-link-toolbar.bak:1388:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-floating-link-toolbar.bak:2132:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-ink-navigation:38:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-ink-navigation:91:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-ink-navigation:1725:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-ink-navigation:2472:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-pdf-quality:38:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-pdf-quality:91:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-pdf-quality:1734:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-pdf-quality:2481:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-adaptive-pdf:38:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-adaptive-pdf:94:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-adaptive-pdf:1737:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-adaptive-pdf:2484:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-adaptive-pdf-final:38:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-adaptive-pdf-final:94:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-adaptive-pdf-final:1737:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-adaptive-pdf-final:2484:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-persistence-safety:38:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-persistence-safety:99:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-persistence-safety:1745:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-persistence-safety:2611:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-catalog:38:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-catalog:99:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-catalog:1744:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-catalog:2609:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-library-ui-20261009-231127:38:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-library-ui-20261009-231127:100:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-library-ui-20261009-231127:1749:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-library-ui-20261009-231127:2614:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-singleline-fix-20261010-072439:38:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-singleline-fix-20261010-072439:102:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-singleline-fix-20261010-072439:1902:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-singleline-fix-20261010-072439:2810:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-picker-cancel-fix-20261010-101733:38:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-picker-cancel-fix-20261010-101733:102:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-picker-cancel-fix-20261010-101733:1902:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-picker-cancel-fix-20261010-101733:2810:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-screen-navigation-20261010-111402:38:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-screen-navigation-20261010-111402:102:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-screen-navigation-20261010-111402:1902:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-project-screen-navigation-20261010-111402:2819:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-picker-project-association-20261010-112039:39:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-picker-project-association-20261010-112039:107:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-picker-project-association-20261010-112039:2012:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-picker-project-association-20261010-112039:2932:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-premium-ui-20261010-134645:39:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-premium-ui-20261010-134645:107:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-premium-ui-20261010-134645:2022:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-premium-ui-20261010-134645:2950:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261017-032948:40:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261017-032948:110:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261017-032948:2389:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261017-032948:3424:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261017-033044:40:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261017-033044:110:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261017-033044:2389:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261017-033044:3424:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261023-001444:40:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261023-001444:110:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261023-001444:2389:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-nullable-project-fix-20261023-001444:3424:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-workspace-ink-restore-20261023-003843:40:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-workspace-ink-restore-20261023-003843:110:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-workspace-ink-restore-20261023-003843:2389:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-workspace-ink-restore-20261023-003843:3424:        workspacePersistence.save(
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-home-actions-20261025_013300:40:import com.smartnotes.document.pdf.PdfDocumentEngine
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-home-actions-20261025_013300:111:        PdfDocumentEngine(applicationContext)
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-home-actions-20261025_013300:2390:                Intent.ACTION_OPEN_DOCUMENT
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt.before-home-actions-20261025_013300:3448:        workspacePersistence.save(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:34:class PdfDocumentEngine(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:39:    private val documents = ConcurrentHashMap<String, OpenPdfDocument>()
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:50:        val descriptor = appContext.contentResolver.openFileDescriptor(uri, "r")
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:61:                    PDDocument.load(inputStream)
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:68:                documents[handle.id] = OpenPdfDocument(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:386:    ): OpenPdfDocument {
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:402:    private class OpenPdfDocument(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt:412:            block: OpenPdfDocument.() -> T
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.backup_20260923_231631:31:class PdfDocumentEngine(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.backup_20260923_231631:36:    private val documents = ConcurrentHashMap<String, OpenPdfDocument>()
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.backup_20260923_231631:45:        val descriptor = appContext.contentResolver.openFileDescriptor(uri, "r")
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.backup_20260923_231631:56:                    PDDocument.load(inputStream)
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.backup_20260923_231631:63:                documents[handle.id] = OpenPdfDocument(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.backup_20260923_231631:266:    ): OpenPdfDocument {
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.backup_20260923_231631:282:    private class OpenPdfDocument(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.backup_20260923_231631:292:            block: OpenPdfDocument.() -> T
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.before-pdf-quality:34:class PdfDocumentEngine(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.before-pdf-quality:39:    private val documents = ConcurrentHashMap<String, OpenPdfDocument>()
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.before-pdf-quality:50:        val descriptor = appContext.contentResolver.openFileDescriptor(uri, "r")
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.before-pdf-quality:61:                    PDDocument.load(inputStream)
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.before-pdf-quality:68:                documents[handle.id] = OpenPdfDocument(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.before-pdf-quality:359:    ): OpenPdfDocument {
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.before-pdf-quality:375:    private class OpenPdfDocument(
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt.before-pdf-quality:385:            block: OpenPdfDocument.() -> T
+
+========== EXISTING PDF ENGINE TESTS ==========
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt
+
+========== EXISTING OCR DIAGNOSTICS ==========
+========== PDF MODULE SOURCE FILES ==========
+document/api/src/main/kotlin/com/smartnotes/document/api/DocumentSource.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/DocumentHandle.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/RenderViewport.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/RenderedPage.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/DocumentSearchHit.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/DocumentEngine.kt
+document/api/src/main/kotlin/com/smartnotes/document/api/PageSize.kt
+document/api/build.gradle.kts
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/PdfDocumentEngine.kt
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/OcrEngine.kt
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/OcrResult.kt
+document/pdf/src/main/kotlin/com/smartnotes/document/pdf/ocr/MlKitOcrEngine.kt
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/TestPdfContentProvider.kt
+document/pdf/src/androidTest/kotlin/com/smartnotes/document/pdf/PdfDocumentEngineInstrumentationTest.kt
+document/pdf/build.gradle.kts
+document/selection/src/main/kotlin/com/smartnotes/document/selection/SelectionEngine.kt
+document/selection/build.gradle.kts
+core/model/src/main/kotlin/com/smartnotes/core/model/Domain.kt
+core/model/build.gradle.kts
+app/src/main/java/com/smartnotes/documentworkspace/MainActivity.kt
+app/src/main/java/com/smartnotes/documentworkspace/reader/SelectablePdfPageView.kt
+app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt
+app/src/main/java/com/smartnotes/documentworkspace/workspace/SourceAnchorFactory.kt
+app/src/main/java/com/smartnotes/documentworkspace/workspace/WorkspaceView.kt
+app/src/main/java/com/smartnotes/documentworkspace/workspace/ConnectionOverlayView.kt
+app/src/main/java/com/smartnotes/documentworkspace/persistence/WorkspacePersistence.kt
+app/src/main/java/com/smartnotes/documentworkspace/persistence/ProjectCatalogPersistence.kt
+app/src/main/java/com/smartnotes/documentworkspace/importer/LtprojArchiveImporter.kt
+app/src/main/java/com/smartnotes/documentworkspace/importer/LtprojAnnotationDecoder.kt
+app/src/main/java/com/smartnotes/documentworkspace/importer/LtprojInkStrokeDecoder.kt
+app/src/main/java/com/smartnotes/documentworkspace/importer/LtprojProjectAnnotationRegistry.kt
+app/src/main/java/com/smartnotes/documentworkspace/importer/LtprojNativeWorkspaceRestorer.kt
+app/src/main/java/com/smartnotes/documentworkspace/input/StylusInputLayer.kt
+app/src/main/java/com/smartnotes/documentworkspace/ink/PartialStrokeEraser.kt
+
+========== PDF MODULE BUILD CONFIG ==========
+
+----- document/pdf/build.gradle.kts -----
+plugins {
+    id("com.android.library") version "8.11.0"
+    kotlin("android") version "1.9.22"
+}
+
+android {
+    namespace = "com.smartnotes.document.pdf"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 23
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = false
+    }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
+}
+
+dependencies {
+    implementation(project(":document:api"))
+    implementation(project(":core:model"))
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.1")
+}
+
+----- document/api/build.gradle.kts -----
+plugins {
+    id("com.android.library") version "8.11.0"
+    kotlin("android") version "1.9.22"
+}
+
+android {
+    namespace = "com.smartnotes.document.api"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 21
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = false
+    }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
+}
+
+dependencies {
+    implementation(project(":core:model"))
+}
+
+----- document/selection/build.gradle.kts -----
+plugins {
+    id("com.android.library") version "8.11.0"
+    kotlin("android") version "1.9.22"
+}
+
+android {
+    namespace = "com.smartnotes.document.selection"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 21
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = false
+    }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
+}
+
+dependencies {
+    implementation(project(":core:model"))
+}
+
+----- core/model/build.gradle.kts -----
+plugins {
+    id("com.android.library") version "8.11.0"
+    kotlin("android") version "1.9.22"
+}
+
+android {
+    namespace = "com.smartnotes.core.model"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 21
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = false
+    }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
+}
+
+----- app/build.gradle.kts -----
+
+import java.util.Properties
+import java.io.FileInputStream
+
+plugins {
+    id("com.android.application") version "8.11.0" 
+    kotlin("android") version "1.9.22" 
+     
+}
+
+val keystorePropsFile = rootProject.file("release.properties")
+val keystoreProps = Properties()
+
+if (keystorePropsFile.exists()) {
+    keystoreProps.load(FileInputStream(keystorePropsFile))
+}
+
+val hasValidSigningProps = keystorePropsFile.exists().also { exists ->
+    if (exists) {
+        FileInputStream(keystorePropsFile).use { keystoreProps.load(it) }
+    }
+}.let {
+    listOf("storeFile", "storePassword", 
+            "keyAlias", "keyPassword").all { key ->
+        keystoreProps[key] != null
+    }
+}
+
+
+android {
+    namespace = "com.smartnotes.documentworkspace"
+    compileSdk = 36 
+    
+    // disable linter
+    lint {
+        checkReleaseBuilds = false
+    }
+        
+    signingConfigs {
+        if (hasValidSigningProps) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps["storeFile"] as String)
+                storePassword = keystoreProps["storePassword"] as String
+                keyAlias = keystoreProps["keyAlias"] as String
+                keyPassword = keystoreProps["keyPassword"] as String
+            }
+        }
+    }
+
+    defaultConfig {
+        applicationId = "com.smartnotes.documentworkspace"
+        minSdk = 23 
+        targetSdk = 36  
+        versionCode = 1
+        versionName = "1.0"
+        
+        vectorDrawables { 
+            useSupportLibrary = true
+        }
+    }
+    
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17 
+        targetCompatibility = JavaVersion.VERSION_17 
+    }

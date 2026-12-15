@@ -16,13 +16,17 @@ import com.smartnotes.document.api.DocumentSource
 import com.smartnotes.document.api.PageSize
 import com.smartnotes.document.api.RenderViewport
 import com.smartnotes.document.api.RenderedPage
+import com.smartnotes.document.pdf.ocr.MlKitOcrEngine
+import com.smartnotes.document.pdf.ocr.OcrEngine
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.font.PDType3Font
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -35,6 +39,11 @@ class PdfDocumentEngine(
 
     private val appContext = context.applicationContext
     private val documents = ConcurrentHashMap<String, OpenPdfDocument>()
+    private val pageTextCache = PageTextCache(
+        File(appContext.filesDir, "pdf_page_text_cache")
+    )
+
+    private val ocrEngine: OcrEngine = MlKitOcrEngine()
 
     init {
         PDFBoxResourceLoader.init(appContext)
@@ -42,6 +51,7 @@ class PdfDocumentEngine(
 
     override suspend fun open(source: DocumentSource): DocumentHandle {
         val uri = Uri.parse(source.uri)
+        val fingerprint = fingerprint(uri)
 
         val descriptor = appContext.contentResolver.openFileDescriptor(uri, "r")
             ?: throw IOException("Unable to open PDF: ${source.uri}")
@@ -64,7 +74,8 @@ class PdfDocumentEngine(
                 documents[handle.id] = OpenPdfDocument(
                     source = source,
                     renderer = renderer,
-                    pdfDocument = pdfDocument
+                    pdfDocument = pdfDocument,
+                    fingerprint = fingerprint
                 )
 
                 handle
@@ -118,10 +129,37 @@ class PdfDocumentEngine(
             checkPageIndex(pageIndex, renderer.pageCount)
 
             renderer.openPage(pageIndex).use { page ->
-                val scale = viewport.scale
+                // Render at the resolution requested by the viewport.
+                // Previously viewport.widthPixels/heightPixels were ignored,
+                // causing the native PDF bitmap to be enlarged on screen.
+                val requestedWidthScale =
+                    viewport.widthPixels.toFloat() /
+                        page.width.toFloat()
 
-                val width = max(1, (page.width * scale).toInt())
-                val height = max(1, (page.height * scale).toInt())
+                val requestedHeightScale =
+                    viewport.heightPixels.toFloat() /
+                        page.height.toFloat()
+
+                val scale =
+                    max(
+                        viewport.scale,
+                        max(
+                            requestedWidthScale,
+                            requestedHeightScale
+                        )
+                    )
+
+                val width =
+                    max(
+                        1,
+                        (page.width * scale).toInt()
+                    )
+
+                val height =
+                    max(
+                        1,
+                        (page.height * scale).toInt()
+                    )
 
                 val bitmap = Bitmap.createBitmap(
                     width,
@@ -142,7 +180,7 @@ class PdfDocumentEngine(
                         bitmap,
                         null,
                         matrix,
-                        PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+                        PdfRenderer.Page.RENDER_MODE_FOR_PRINT
                     )
 
                     RenderedPage(
@@ -164,14 +202,109 @@ class PdfDocumentEngine(
         document: DocumentHandle,
         pageIndex: Int
     ): PageText {
-        return requireDocument(document).useLocked {
-            checkPageIndex(pageIndex, pdfDocument.numberOfPages)
+        val opened = requireDocument(document)
 
+        // Validate the requested page before consulting persistent storage.
+        opened.useLocked {
+            checkPageIndex(pageIndex, renderer.pageCount)
+        }
+
+        pageTextCache.read(opened.fingerprint, pageIndex)?.let { cached ->
+            android.util.Log.d(
+                "DocumentWorkspace",
+                "PAGE_TEXT_CACHE_HIT page=$pageIndex"
+            )
+            return cached
+        }
+
+        val nativeText = opened.useLocked {
             PositionedTextExtractor().extract(
                 pdfDocument,
                 pageIndex
             )
         }
+
+        if (nativeText.hasUsableText()) {
+            pageTextCache.write(opened.fingerprint, nativeText)
+            return nativeText
+        }
+
+        val ocrBitmapAndScale = opened.useLocked {
+            checkPageIndex(pageIndex, renderer.pageCount)
+
+            renderer.openPage(pageIndex).use { page ->
+                val maxDimension = 2400f
+                val maxScale = 2.5f
+                val minScale = 0.25f
+
+                val safeScale = maxOf(
+                    minScale,
+                    minOf(
+                        maxScale,
+                        maxDimension /
+                            maxOf(page.width, page.height).toFloat()
+                    )
+                )
+
+                val bitmapWidth = maxOf(
+                    1,
+                    (page.width.toFloat() * safeScale).toInt()
+                )
+
+                val bitmapHeight = maxOf(
+                    1,
+                    (page.height.toFloat() * safeScale).toInt()
+                )
+
+                val bitmap = Bitmap.createBitmap(
+                    bitmapWidth,
+                    bitmapHeight,
+                    Bitmap.Config.ARGB_8888
+                )
+
+                try {
+                    val matrix = Matrix().apply {
+                        setScale(safeScale, safeScale)
+                    }
+
+                    page.render(
+                        bitmap,
+                        null,
+                        matrix,
+                        PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+                    )
+
+                    OcrBitmapAndScale(
+                        bitmap = bitmap,
+                        coordinateScaleX =
+                            bitmap.width.toDouble() / page.width.toDouble(),
+                        coordinateScaleY =
+                            bitmap.height.toDouble() / page.height.toDouble()
+                    )
+                } catch (error: Throwable) {
+                    bitmap.recycle()
+                    throw error
+                }
+            }
+        }
+
+        val bitmap = ocrBitmapAndScale.bitmap
+
+        val recognized = try {
+            ocrEngine.recognize(
+                bitmap = bitmap,
+                pageIndex = pageIndex,
+                coordinateScaleX = ocrBitmapAndScale.coordinateScaleX,
+                coordinateScaleY = ocrBitmapAndScale.coordinateScaleY
+            )
+        } finally {
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+        }
+
+        pageTextCache.write(opened.fingerprint, recognized)
+        return recognized
     }
 
     override suspend fun search(
@@ -184,56 +317,50 @@ class PdfDocumentEngine(
             return emptyList()
         }
 
-        return requireDocument(document).useLocked {
-            val results = ArrayList<DocumentSearchHit>()
+        val opened = requireDocument(document)
+        val count = opened.useLocked { renderer.pageCount }
+        val results = ArrayList<DocumentSearchHit>()
 
-            for (pageIndex in 0 until pdfDocument.numberOfPages) {
-                val pageText = PositionedTextExtractor().extract(
-                    pdfDocument,
-                    pageIndex
+        for (pageIndex in 0 until count) {
+            // Use the same authoritative native/OCR/cache result as the viewer.
+            val pageText = extractText(document, pageIndex)
+            val sourceText = pageText.text
+            var searchStart = 0
+
+            while (searchStart < sourceText.length) {
+                val found = sourceText.indexOf(
+                    normalizedQuery,
+                    searchStart,
+                    ignoreCase = true
                 )
 
-                val sourceText = pageText.text
-                var searchStart = 0
+                if (found < 0) break
 
-                while (searchStart < sourceText.length) {
-                    val found = sourceText.indexOf(
-                        normalizedQuery,
-                        searchStart,
-                        ignoreCase = true
+                val end = found + normalizedQuery.length
+                val range = TextRange(
+                    startCharacter = found,
+                    endCharacter = end
+                )
+
+                val rectangles = pageText.characters
+                    .filter { it.characterIndex in found until end }
+                    .map { it.rect }
+                    .mergeAdjacentRects()
+
+                if (rectangles.isNotEmpty()) {
+                    results += DocumentSearchHit(
+                        pageIndex = pageIndex,
+                        range = range,
+                        text = sourceText.substring(found, end),
+                        rectangles = rectangles
                     )
-
-                    if (found < 0) {
-                        break
-                    }
-
-                    val end = found + normalizedQuery.length
-
-                    val range = TextRange(
-                        startCharacter = found,
-                        endCharacter = end
-                    )
-
-                    val rectangles = pageText.characters
-                        .filter { it.characterIndex in found until end }
-                        .map { it.rect }
-                        .mergeAdjacentRects()
-
-                    if (rectangles.isNotEmpty()) {
-                        results += DocumentSearchHit(
-                            pageIndex = pageIndex,
-                            range = range,
-                            text = sourceText.substring(found, end),
-                            rectangles = rectangles
-                        )
-                    }
-
-                    searchStart = max(end, found + 1)
                 }
-            }
 
-            results
+                searchStart = max(end, found + 1)
+            }
         }
+
+        return results
     }
 
     override suspend fun geometry(
@@ -241,24 +368,41 @@ class PdfDocumentEngine(
         pageIndex: Int,
         range: TextRange
     ): List<TextRect> {
-        return requireDocument(document).useLocked {
-            checkPageIndex(pageIndex, pdfDocument.numberOfPages)
+        val opened = requireDocument(document)
+        opened.useLocked {
+            checkPageIndex(pageIndex, renderer.pageCount)
+        }
 
-            val pageText = PositionedTextExtractor().extract(
-                pdfDocument,
-                pageIndex
-            )
+        val pageText = extractText(document, pageIndex)
 
-            require(range.endCharacter <= pageText.text.length) {
-                "Text range exceeds page text length"
+        require(range.endCharacter <= pageText.text.length) {
+            "Text range exceeds page text length"
+        }
+
+        return pageText.characters
+            .filter {
+                it.characterIndex in range.startCharacter until range.endCharacter
             }
+            .map { it.rect }
+            .mergeAdjacentRects()
+    }
 
-            pageText.characters
-                .filter {
-                    it.characterIndex in range.startCharacter until range.endCharacter
-                }
-                .map { it.rect }
-                .mergeAdjacentRects()
+    private fun fingerprint(uri: Uri): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val input = appContext.contentResolver.openInputStream(uri)
+            ?: throw IOException("Unable to read PDF for fingerprint: $uri")
+
+        input.use { stream ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                if (count > 0) digest.update(buffer, 0, count)
+            }
+        }
+
+        return digest.digest().joinToString("") { byte ->
+            "%02x".format(byte.toInt() and 0xff)
         }
     }
 
@@ -283,7 +427,8 @@ class PdfDocumentEngine(
     private class OpenPdfDocument(
         val source: DocumentSource,
         val renderer: PdfRenderer,
-        val pdfDocument: PDDocument
+        val pdfDocument: PDDocument,
+        val fingerprint: String
     ) : Closeable {
 
         private val lock = Any()
@@ -538,6 +683,20 @@ class PdfDocumentEngine(
         val codePoint: Int,
         val rect: TextRect
     )
+
+    private data class OcrBitmapAndScale(
+        val bitmap: Bitmap,
+        val coordinateScaleX: Double,
+        val coordinateScaleY: Double
+    )
+}
+
+private fun PageText.hasUsableText(): Boolean {
+    return characters.any { character ->
+        character.codePoint != ' '.code &&
+            character.codePoint != '\n'.code &&
+            !Character.isWhitespace(character.codePoint)
+    }
 }
 
 private fun List<TextRect>.mergeAdjacentRects(): List<TextRect> {

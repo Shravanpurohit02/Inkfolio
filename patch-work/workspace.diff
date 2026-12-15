@@ -1,0 +1,67 @@
+--- app/src/main/java/com/smartnotes/documentworkspace/workspace/WorkspaceView.kt	2026-10-16 01:47:03.000000000 +0530
++++ patch-work/DocumentWorkspace-project-milestone/patch/app/src/main/java/com/smartnotes/documentworkspace/workspace/WorkspaceView.kt	2026-10-16 02:04:04.000000000 +0530
+@@ -24,6 +24,7 @@
+ import com.smartnotes.core.model.WorkspaceObjectId
+ import com.smartnotes.core.model.WorkspaceObjectType
+ import com.smartnotes.documentworkspace.input.StylusInputLayer
++import com.smartnotes.documentworkspace.ink.PartialStrokeEraser
+ import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceObject
+ import kotlin.math.abs
+ import kotlin.math.floor
+@@ -1115,43 +1116,20 @@
+     private fun eraseWorkspaceAt(
+         point: PointF
+     ) {
+-        val iterator =
+-            workspaceStrokes.iterator()
+-
+-        var removed = false
+-
+-        while (iterator.hasNext()) {
+-            val stroke =
+-                iterator.next()
+-
+-            if (
+-                stroke.points.any { sample ->
+-                    val dx =
+-                        sample.x -
+-                            point.x
+-
+-                    val dy =
+-                        sample.y -
+-                            point.y
+-
+-                    val distance =
+-                        sqrt(
+-                            dx * dx +
+-                                dy * dy
+-                        )
+-
+-                    distance <=
+-                        WORKSPACE_ERASER_RADIUS +
+-                        stroke.width / 2f +
+-                        WORKSPACE_ERASER_PADDING
+-                }
+-            ) {
+-                iterator.remove()
+-                removed = true
+-            }
++        val radius = WORKSPACE_ERASER_RADIUS + WORKSPACE_ERASER_PADDING
++        val replacement = ArrayList<Stroke>(workspaceStrokes.size)
++        var changed = false
++        workspaceStrokes.forEach { stroke ->
++            val remaining = PartialStrokeEraser.erase(stroke, point.x, point.y, radius)
++            if (remaining.size != 1 || remaining.firstOrNull() !== stroke) changed = true
++            replacement.addAll(remaining)
++        }
++        if (changed) {
++            workspaceStrokes.clear()
++            workspaceStrokes.addAll(replacement)
++            listener?.onWorkspaceAnnotationsChanged()
++            invalidate()
+         }
+-
+-        invalidate()
+     }
+ 
+     private fun drawGrid(

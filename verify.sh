@@ -61,7 +61,7 @@ else
     fail "Java is not installed or not available on PATH"
 fi
 
-if [ -x "$ROOT/gradlew" ]; then
+if [ -f "$ROOT/gradlew" ]; then
     pass "Gradle wrapper exists"
 else
     fail "Gradle wrapper ./gradlew is missing"
@@ -123,7 +123,7 @@ ENDPOINT_FILE="$(find_first 'sealed interface WorkspaceConnectionEndpoint')"
 CONNECTION_TYPE_FILE="$(find_first 'enum class ConnectionType')"
 STROKE_FILE="$(find_first 'data class Stroke')"
 SOURCE_ANCHOR_FILE="$(find_first 'data class SourceAnchor')"
-PERSISTENCE_FILE="$(find_first 'object WorkspacePersistence')"
+PERSISTENCE_FILE="$(find_first 'class WorkspacePersistence')"
 
 [ -n "$WORKSPACE_CONNECTION_FILE" ] \
     && pass "WorkspaceConnection model found: ${WORKSPACE_CONNECTION_FILE#$ROOT/}" \
@@ -260,10 +260,10 @@ section "PERSISTENCE COMPATIBILITY"
 if [ -n "$PERSISTENCE_FILE" ]; then
     VERSION_LINE="$(grep -E 'VERSION[[:space:]]*=' "$PERSISTENCE_FILE" | head -n 1 || true)"
 
-    if printf '%s\n' "$VERSION_LINE" | grep -q '7'; then
-        pass "WorkspacePersistence version is 7"
+    if printf '%s\n' "$VERSION_LINE" | grep -q '8'; then
+        pass "WorkspacePersistence version is 8"
     else
-        warn "WorkspacePersistence version could not be confirmed as 7"
+        warn "WorkspacePersistence version could not be confirmed as 8"
     fi
 
     for token in \
@@ -406,7 +406,9 @@ esac
 
 section "KOTLIN COMPILATION"
 
-if [ -x "$ROOT/gradlew" ]; then
+if [ "${SKIP_GRADLE:-0}" = "1" ]; then
+    warn "Kotlin Compilation skipped because SKIP_GRADLE=1"
+elif [ -f "$ROOT/gradlew" ]; then
     if bash "$ROOT/gradlew" \
         :core:model:compileDebugKotlin \
         :app:compileDebugKotlin \
@@ -419,7 +421,9 @@ fi
 
 section "ANDROID LINT"
 
-if [ -x "$ROOT/gradlew" ]; then
+if [ "${SKIP_GRADLE:-0}" = "1" ]; then
+    warn "Android Lint skipped because SKIP_GRADLE=1"
+elif [ -f "$ROOT/gradlew" ]; then
     if bash "$ROOT/gradlew" \
         :app:lintDebug \
         --no-daemon; then
@@ -442,7 +446,7 @@ if command -v detekt >/dev/null 2>&1; then
         warn "Detekt command exists but could not be executed"
     fi
 else
-    warn "Detekt is not installed; Gradle compilation and Android Lint still run"
+    warn "Detekt is not installed; run Gradle compilation and Android Lint where the Android build environment is available"
 fi
 
 if command -v ktlint >/dev/null 2>&1; then
@@ -471,7 +475,9 @@ fi
 
 section "TESTS"
 
-if [ -x "$ROOT/gradlew" ]; then
+if [ "${SKIP_GRADLE:-0}" = "1" ]; then
+    warn "Tests skipped because SKIP_GRADLE=1"
+elif [ -f "$ROOT/gradlew" ]; then
     if bash "$ROOT/gradlew" \
         :app:testDebugUnitTest \
         --no-daemon; then
@@ -483,7 +489,9 @@ fi
 
 section "BUILD VALIDATION"
 
-if [ -x "$ROOT/gradlew" ]; then
+if [ "${SKIP_GRADLE:-0}" = "1" ]; then
+    warn "Build Validation skipped because SKIP_GRADLE=1"
+elif [ -f "$ROOT/gradlew" ]; then
     if bash "$ROOT/gradlew" \
         :app:assembleDebug \
         --no-daemon; then

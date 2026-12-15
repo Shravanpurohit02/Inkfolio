@@ -1,5 +1,6 @@
 package com.smartnotes.documentworkspace.workspace
 
+import com.smartnotes.documentworkspace.ink.PartialStrokeEraser
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -23,6 +24,7 @@ import com.smartnotes.core.model.WorkspaceBounds
 import com.smartnotes.core.model.WorkspaceObject
 import com.smartnotes.core.model.WorkspaceObjectId
 import com.smartnotes.core.model.WorkspaceObjectType
+import com.smartnotes.documentworkspace.input.StylusInputLayer
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceObject
 import kotlin.math.abs
 import kotlin.math.floor
@@ -51,6 +53,13 @@ class WorkspaceView(
     private data class WorkspaceItem(
         var objectModel: WorkspaceObject,
         var excerpt: Excerpt? = null,
+        var noteText: String? = null,
+        var linkedExcerptId: WorkspaceObjectId? = null,
+    )
+
+    private data class CachedStrokePath(
+        val points: List<StrokePoint>,
+        val path: Path
     )
 
     private enum class GestureMode {
@@ -163,6 +172,11 @@ class WorkspaceView(
     private val items =
         ArrayList<WorkspaceItem>()
 
+    private var sortedItemsCache: List<WorkspaceItem>? = null
+
+    private val strokePathCache =
+        HashMap<StrokeId, CachedStrokePath>()
+
     private var listener: Listener? = null
 
     private var cameraX = 0f
@@ -174,6 +188,8 @@ class WorkspaceView(
 
     private var activeInkTool:
         InkTool? = null
+    private var fingerNavigationInProgress = false
+    private var activeGestureInkTool: InkTool? = null
 
     private val workspaceStrokes =
         ArrayList<Stroke>()
@@ -319,6 +335,8 @@ class WorkspaceView(
         tool: InkTool?
     ) {
         activeInkTool = tool
+        fingerNavigationInProgress = false
+        activeGestureInkTool = null
         gestureHandler.removeCallbacks(
             longPressRunnable
         )
@@ -343,6 +361,7 @@ class WorkspaceView(
 
         workspaceStrokes.clear()
         workspaceStrokes.addAll(newStrokes)
+        strokePathCache.clear()
         activeWorkspaceStroke = null
         selectedAnnotationId = null
         clearAnnotationHistory()
@@ -404,6 +423,7 @@ class WorkspaceView(
         recordAnnotationHistory()
 
         workspaceStrokes.removeAt(index)
+        strokePathCache.remove(selectedId)
         selectedAnnotationId = null
 
         listener?.onWorkspaceAnnotationsChanged()
@@ -429,6 +449,7 @@ class WorkspaceView(
 
         workspaceStrokes.clear()
         workspaceStrokes.addAll(previous)
+        strokePathCache.clear()
 
         activeWorkspaceStroke = null
         annotationGestureBefore = null
@@ -450,6 +471,7 @@ class WorkspaceView(
 
         workspaceStrokes.clear()
         workspaceStrokes.addAll(next)
+        strokePathCache.clear()
 
         activeWorkspaceStroke = null
         annotationGestureBefore = null
@@ -489,8 +511,8 @@ class WorkspaceView(
                 type = item.objectModel.type,
                 selectedText = item.excerpt?.displayText,
                 sourceAnchor = item.excerpt?.sourceAnchor,
-                noteText = null,
-                linkedExcerptId = null
+                noteText = item.noteText,
+                linkedExcerptId = item.linkedExcerptId
             )
         }
     }
@@ -510,6 +532,7 @@ class WorkspaceView(
         zoom: Double
     ) {
         items.clear()
+        sortedItemsCache = null
 
         objects.forEach { persisted ->
             val objectModel = WorkspaceObject(
@@ -533,6 +556,16 @@ class WorkspaceView(
                             sourceAnchor = anchor,
                             displayText = selectedText
                         )
+                    )
+                }
+                WorkspaceObjectType.NOTE -> {
+                    val text = persisted.noteText
+                        ?.takeIf { it.isNotBlank() }
+                        ?: return@forEach
+                    items += WorkspaceItem(
+                        objectModel = objectModel,
+                        noteText = text,
+                        linkedExcerptId = persisted.linkedExcerptId
                     )
                 }
                 else -> return@forEach
@@ -602,6 +635,7 @@ class WorkspaceView(
                 objectModel = objectModel,
                 excerpt = excerpt
             )
+        sortedItemsCache = null
 
         selectedObjectId =
             objectModel.id
@@ -660,6 +694,7 @@ class WorkspaceView(
 
     fun clearObjects() {
         items.clear()
+        sortedItemsCache = null
         selectedObjectId = null
         activeItem = null
         gestureMode = GestureMode.NONE
@@ -700,13 +735,11 @@ class WorkspaceView(
 
         drawGrid(canvas)
 
-        items
-            .sortedBy {
-                it.objectModel.zIndex
-            }
+        sortedWorkspaceItems()
             .forEach {
                 when (it.objectModel.type) {
                     WorkspaceObjectType.EXCERPT -> drawExcerpt(canvas, it)
+                    WorkspaceObjectType.NOTE -> drawNote(canvas, it)
                     else -> Unit
                 }
             }
@@ -754,10 +787,7 @@ class WorkspaceView(
         workspaceInkPaint.color =
             stroke.colorArgb
 
-        val path =
-            buildSmoothStrokePath(
-                stroke.points
-            )
+        val path = cachedStrokePath(stroke)
 
         val first =
             stroke.points.first()
@@ -793,10 +823,7 @@ class WorkspaceView(
         workspaceInkPaint.strokeWidth =
             stroke.width + 6f
 
-        val path =
-            buildSmoothStrokePath(
-                stroke.points
-            )
+        val path = cachedStrokePath(stroke)
 
         val first =
             stroke.points.first()
@@ -814,6 +841,29 @@ class WorkspaceView(
                 workspaceInkPaint
             )
         }
+    }
+
+    private fun sortedWorkspaceItems(): List<WorkspaceItem> {
+        sortedItemsCache?.let { return it }
+
+        return items.sortedBy { it.objectModel.zIndex }
+            .also { sortedItemsCache = it }
+    }
+
+    private fun cachedStrokePath(stroke: Stroke): Path {
+        val cached = strokePathCache[stroke.id]
+        if (cached != null && cached.points === stroke.points) {
+            return cached.path
+        }
+
+        if (cached == null && strokePathCache.size >= 512) {
+            strokePathCache.clear()
+        }
+
+        val path = buildSmoothStrokePath(stroke.points)
+        strokePathCache[stroke.id] =
+            CachedStrokePath(stroke.points, path)
+        return path
     }
 
     private fun buildSmoothStrokePath(
@@ -1110,43 +1160,31 @@ class WorkspaceView(
     private fun eraseWorkspaceAt(
         point: PointF
     ) {
-        val iterator =
-            workspaceStrokes.iterator()
+        val radius =
+            WORKSPACE_ERASER_RADIUS + WORKSPACE_ERASER_PADDING
+        val replacement = ArrayList<Stroke>(workspaceStrokes.size)
+        var changed = false
 
-        var removed = false
-
-        while (iterator.hasNext()) {
-            val stroke =
-                iterator.next()
-
-            if (
-                stroke.points.any { sample ->
-                    val dx =
-                        sample.x -
-                            point.x
-
-                    val dy =
-                        sample.y -
-                            point.y
-
-                    val distance =
-                        sqrt(
-                            dx * dx +
-                                dy * dy
-                        )
-
-                    distance <=
-                        WORKSPACE_ERASER_RADIUS +
-                        stroke.width / 2f +
-                        WORKSPACE_ERASER_PADDING
-                }
-            ) {
-                iterator.remove()
-                removed = true
+        workspaceStrokes.forEach { stroke ->
+            val remaining = PartialStrokeEraser.erase(
+                stroke,
+                point.x,
+                point.y,
+                radius
+            )
+            if (remaining.size != 1 || remaining.firstOrNull() !== stroke) {
+                changed = true
             }
+            replacement.addAll(remaining)
         }
 
-        invalidate()
+        if (changed) {
+            workspaceStrokes.clear()
+            workspaceStrokes.addAll(replacement)
+            strokePathCache.clear()
+            listener?.onWorkspaceAnnotationsChanged()
+            invalidate()
+        }
     }
 
     private fun drawGrid(
@@ -1323,6 +1361,67 @@ class WorkspaceView(
         }
     }
 
+    private fun drawNote(
+        canvas: Canvas,
+        item: WorkspaceItem
+    ) {
+        val bounds = item.objectModel.bounds
+        val rect = RectF(
+            bounds.x.toFloat(),
+            bounds.y.toFloat(),
+            bounds.right.toFloat(),
+            bounds.bottom.toFloat()
+        )
+
+        canvas.drawRoundRect(
+            rect,
+            CARD_RADIUS,
+            CARD_RADIUS,
+            cardPaint
+        )
+
+        val selected = item.objectModel.id == selectedObjectId
+        canvas.drawRoundRect(
+            rect,
+            CARD_RADIUS,
+            CARD_RADIUS,
+            if (selected) selectedBorderPaint else borderPaint
+        )
+
+        val left = rect.left + CARD_PADDING
+        val availableWidth = max(1f, rect.width() - CARD_PADDING * 2)
+        val text = item.noteText ?: return
+
+        canvas.drawText(
+            "Note",
+            left,
+            rect.top + CARD_PADDING + sourcePaint.textSize,
+            sourcePaint
+        )
+
+        val lines = wrapText(text, availableWidth)
+        var baseline =
+            rect.top + CARD_PADDING + sourcePaint.textSize +
+                textPaint.textSize * 1.6f
+
+        for (line in lines) {
+            if (baseline > rect.bottom - CARD_PADDING) break
+
+            canvas.drawText(
+                line,
+                left,
+                baseline,
+                textPaint
+            )
+            baseline += textPaint.textSize * 1.35f
+        }
+
+        if (selected) {
+            drawResizeHandle(canvas, rect)
+            drawConnectionHandle(canvas, rect)
+        }
+    }
+
     private fun drawResizeHandle(
         canvas: Canvas,
         rect: RectF
@@ -1395,6 +1494,36 @@ class WorkspaceView(
         }
 
         selectedObjectId = objectId
+        invalidate()
+        listener?.onWorkspaceVisualChanged()
+        return true
+    }
+
+    fun focusWorkspaceInk(
+        strokeId: StrokeId
+    ): Boolean {
+        val point =
+            workspaceInkPoint(strokeId)
+                ?: return false
+
+        selectedAnnotationId = strokeId
+
+        val visibleWidth =
+            width.toFloat().coerceAtLeast(1f)
+
+        val visibleHeight =
+            height.toFloat().coerceAtLeast(1f)
+
+        cameraX =
+            point.x -
+                visibleWidth /
+                    (2f * zoom)
+
+        cameraY =
+            point.y -
+                visibleHeight /
+                    (2f * zoom)
+
         invalidate()
         listener?.onWorkspaceVisualChanged()
         return true
@@ -1508,17 +1637,23 @@ class WorkspaceView(
     override fun onTouchEvent(
         event: MotionEvent
     ): Boolean {
-        scaleDetector.onTouchEvent(event)
-
-        if (
-            scaleDetector.isInProgress
-        ) {
-            return true
+        // While an ink tool is selected, a finger is a navigation pointer and
+        // a stylus is the only pointer allowed to create ink. Mixed sessions are
+        // rejected to prevent palm contacts becoming strokes or object moves.
+        if (activeInkTool != null) {
+            if (activeWorkspaceStroke != null && event.pointerCount > 1) {
+                activeWorkspaceStroke = null
+                gestureMode = GestureMode.NONE
+                invalidate()
+                return true
+            }
         }
 
-        when (
-            event.actionMasked
-        ) {
+        scaleDetector.onTouchEvent(event)
+
+        if (scaleDetector.isInProgress) return true
+
+        when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 gestureHandler.removeCallbacks(
                     longPressRunnable
@@ -1531,10 +1666,23 @@ class WorkspaceView(
                 movedDuringGesture = false
                 longPressTriggered = false
 
-                val inkTool =
-                    activeInkTool
+                val selectedInkTool = activeInkTool
+                val inkTool = selectedInkTool?.let {
+                    StylusInputLayer.effectiveTool(it, event, event.actionIndex)
+                }
+                activeGestureInkTool = inkTool
 
                 if (inkTool != null) {
+                    if (StylusInputLayer.pointerKind(event, event.actionIndex) !in setOf(
+                            StylusInputLayer.PointerKind.STYLUS,
+                            StylusInputLayer.PointerKind.ERASER,
+                            StylusInputLayer.PointerKind.FINGER
+                        )
+                    ) {
+                        activeGestureInkTool = null
+                        gestureMode = GestureMode.NONE
+                        return true
+                    }
                     val point =
                         workspacePoint(
                             event.x,
@@ -1561,7 +1709,7 @@ class WorkspaceView(
                                         x = point.x,
                                         y = point.y,
                                         pressure =
-                                            event.pressure
+                                            event.getPressure(event.actionIndex)
                                                 .coerceIn(
                                                     0f,
                                                     1f
@@ -1684,6 +1832,22 @@ class WorkspaceView(
                     movedDuringGesture = true
                 }
 
+                if (activeGestureInkTool == InkTool.ERASER && event.pointerCount == 1) {
+                    val pointerIndex = StylusInputLayer.stylusPointerIndex(event).takeIf { it >= 0 } ?: 0
+                    StylusInputLayer.samples(
+                        event = event,
+                        pointerIndex = pointerIndex,
+                        mapX = { x -> cameraX + x / zoom },
+                        mapY = { y -> cameraY + y / zoom }
+                    ).forEach { sample ->
+                        eraseWorkspaceAt(PointF(sample.x, sample.y))
+                    }
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    invalidate()
+                    return true
+                }
+
                 when (gestureMode) {
                     GestureMode.PAN -> {
                         if (
@@ -1728,28 +1892,23 @@ class WorkspaceView(
                     }
 
                     GestureMode.DRAW_INK -> {
-                        val point =
-                            workspacePoint(
-                                event.x,
-                                event.y
+                        val pointerIndex = StylusInputLayer.stylusPointerIndex(event)
+                            .takeIf { it >= 0 } ?: 0
+                        StylusInputLayer.samples(
+                            event = event,
+                            pointerIndex = pointerIndex,
+                            mapX = { x -> cameraX + x / zoom },
+                            mapY = { y -> cameraY + y / zoom }
+                        ).forEach { sample ->
+                            appendWorkspacePoint(
+                                StrokePoint(
+                                    x = sample.x,
+                                    y = sample.y,
+                                    pressure = sample.pressure,
+                                    timestampNanos = sample.timestampNanos
+                                )
                             )
-
-                        appendWorkspacePoint(
-                            StrokePoint(
-                                x = point.x,
-                                y = point.y,
-                                pressure =
-                                    event.pressure
-                                        .coerceIn(
-                                            0f,
-                                            1f
-                                        ),
-                                timestampNanos =
-                                    event.eventTime *
-                                        1_000_000L
-                            )
-                        )
-
+                        }
                         movedDuringGesture = true
                     }
 
@@ -1770,7 +1929,7 @@ class WorkspaceView(
                     longPressRunnable
                 )
 
-                if (activeInkTool == InkTool.ERASER) {
+                if ((activeGestureInkTool ?: activeInkTool) == InkTool.ERASER) {
                     val before =
                         annotationGestureBefore
 
@@ -1787,6 +1946,7 @@ class WorkspaceView(
 
                     gestureMode =
                         GestureMode.NONE
+                    activeGestureInkTool = null
 
                     movedDuringGesture = false
 
@@ -1817,6 +1977,7 @@ class WorkspaceView(
                     activeWorkspaceStroke = null
                     gestureMode =
                         GestureMode.NONE
+                    activeGestureInkTool = null
                     movedDuringGesture = false
 
                     invalidate()
@@ -1875,6 +2036,7 @@ class WorkspaceView(
                 )
 
                 activeWorkspaceStroke = null
+                activeGestureInkTool = null
                 annotationGestureBefore = null
                 activeItem = null
                 gestureMode = GestureMode.NONE
@@ -2043,6 +2205,7 @@ class WorkspaceView(
             item.objectModel.copy(
                 zIndex = nextZIndex()
             )
+        sortedItemsCache = null
     }
 
     private fun nextZIndex(): Long {

@@ -1,0 +1,56 @@
+--- app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt	2026-10-16 01:47:03.000000000 +0530
++++ patch-work/DocumentWorkspace-project-milestone/patch/app/src/main/java/com/smartnotes/documentworkspace/reader/DocumentViewport.kt	2026-10-16 02:04:04.000000000 +0530
+@@ -26,6 +26,7 @@
+ import com.smartnotes.core.model.TextRange
+ import com.smartnotes.core.model.TextRect
+ import com.smartnotes.documentworkspace.input.StylusInputLayer
++import com.smartnotes.documentworkspace.ink.PartialStrokeEraser
+ 
+ class DocumentViewport(
+     context: Context
+@@ -1727,37 +1728,18 @@
+         documentY: Float
+     ) {
+         val radius = dpFloat(ERASER_RADIUS + ERASER_HIT_PADDING)
+-
+-        val iterator = strokes.iterator()
++        val replacement = ArrayList<Stroke>(strokes.size)
+         var changed = false
+-
+-        while (iterator.hasNext()) {
+-            val stroke = iterator.next()
+-
+-            if (
+-                stroke.points.any { point ->
+-                    distanceSquared(
+-                        documentX,
+-                        documentY,
+-                        point.x,
+-                        point.y
+-                    ) <=
+-                        square(
+-                            radius +
+-                                effectiveStrokeWidth(
+-                                    stroke,
+-                                    point.pressure
+-                                ) / 2f
+-                        )
+-                }
+-            ) {
+-                iterator.remove()
+-                changed = true
+-            }
++        strokes.forEach { stroke ->
++            val remaining = PartialStrokeEraser.erase(stroke, documentX, documentY, radius)
++            if (remaining.size != 1 || remaining.firstOrNull() !== stroke) changed = true
++            replacement.addAll(remaining)
+         }
+-
+         if (changed) {
++            strokes.clear()
++            strokes.addAll(replacement)
+             invalidate()
++            listener?.onAnnotationsChanged()
+         }
+     }
+ 
