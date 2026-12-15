@@ -47,6 +47,7 @@ import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceConnection
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceStroke
 import com.smartnotes.documentworkspace.persistence.WorkspacePersistence
 import com.smartnotes.documentworkspace.persistence.ProjectCatalogPersistence
+import com.smartnotes.documentworkspace.persistence.ProjectCatalogProject
 import com.smartnotes.documentworkspace.importer.LtprojArchiveImporter
 import com.smartnotes.documentworkspace.importer.LtprojProjectAnnotationRegistry
 import com.smartnotes.documentworkspace.importer.LtprojNativeWorkspaceRestorer
@@ -93,7 +94,9 @@ class MainActivity : Activity() {
     private var pendingProjectId: ProjectId? = null
     private var selectedCatalogProject: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject? = null
     private enum class AppScreen { PROJECT_LIBRARY, PROJECT_DOCUMENTS, WORKSPACE }
+    private enum class ProjectSortOrder { LAST_MODIFIED, ALPHABETICAL, PDF_COUNT }
     private var currentScreen = AppScreen.PROJECT_LIBRARY
+    private var projectSortOrder = ProjectSortOrder.LAST_MODIFIED
     private lateinit var addExcerptButton: Button
     private lateinit var selectToolButton: Button
     private lateinit var penToolButton: Button
@@ -2142,6 +2145,29 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
         )
 
+        content.addView(
+            makeScreenButton("Sort by ${sortOrderLabel()}") {
+                val options = arrayOf("Last modified", "Alphabetical (A–Z)", "PDF count")
+                AlertDialog.Builder(this)
+                    .setTitle("Sort projects")
+                    .setSingleChoiceItems(options, projectSortOrder.ordinal) { _, which ->
+                        projectSortOrder = ProjectSortOrder.values()[which]
+                    }
+                    .setPositiveButton("Apply") { _, _ ->
+                        showProjectLibrary()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        )
+
+        val displayProjects: List<ProjectCatalogProject> =
+            projects?.let { when (projectSortOrder) {
+                ProjectSortOrder.LAST_MODIFIED -> it.sortedByDescending { it.updatedAt }
+                ProjectSortOrder.ALPHABETICAL -> it.sortedBy { it.name.lowercase() }
+                ProjectSortOrder.PDF_COUNT -> it.sortedByDescending { it.documents.size }
+            } } ?: emptyList()
+
         if (projects == null) {
             content.addView(
                 makeScreenText(
@@ -2149,7 +2175,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                         "Its saved data has not been replaced."
                 )
             )
-        } else if (projects.isEmpty()) {
+        } else if (displayProjects.isEmpty()) {
             val emptyCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -2189,7 +2215,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                 }
             )
         } else {
-            projects.forEach { project ->
+            displayProjects.forEach { project ->
                 val projectCard = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(16), dp(14), dp(16), dp(14))
@@ -4120,6 +4146,13 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
         }
     }
+
+    private fun sortOrderLabel(): String =
+        when (projectSortOrder) {
+            ProjectSortOrder.LAST_MODIFIED -> "Last modified"
+            ProjectSortOrder.ALPHABETICAL -> "A–Z"
+            ProjectSortOrder.PDF_COUNT -> "PDF count"
+        }
 
     override fun onSaveInstanceState(
         outState: Bundle
