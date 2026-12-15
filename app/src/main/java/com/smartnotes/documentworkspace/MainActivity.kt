@@ -96,7 +96,7 @@ class MainActivity : Activity() {
     private lateinit var workspaceRoot: LinearLayout
     private var pendingProjectId: ProjectId? = null
     private var selectedCatalogProject: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject? = null
-    private enum class AppScreen { PROJECT_LIBRARY, PROJECT_DOCUMENTS, WORKSPACE, SETTINGS }
+    private enum class AppScreen { PROJECT_LIBRARY, PROJECT_DOCUMENTS, WORKSPACE, SETTINGS, ALL_DOCUMENTS }
     private enum class ProjectSortOrder { LAST_MODIFIED, ALPHABETICAL, PDF_COUNT }
     private enum class ProjectFilter { ALL_PROJECTS, RECENT }
     private const val IMPORT_BACKUP_REQUEST_CODE = 1002
@@ -215,6 +215,7 @@ class MainActivity : Activity() {
             }
             AppScreen.PROJECT_DOCUMENTS -> showProjectLibrary()
             AppScreen.SETTINGS -> showProjectLibrary()
+            AppScreen.ALL_DOCUMENTS -> showProjectLibrary()
             AppScreen.PROJECT_LIBRARY -> super.onBackPressed()
         }
     }
@@ -2582,6 +2583,166 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
         }
 
+        content.addView(
+            makeBottomNav(currentScreen) { screen ->
+                when (screen) {
+                    AppScreen.PROJECT_LIBRARY -> showProjectLibrary()
+                    AppScreen.ALL_DOCUMENTS -> showAllDocuments()
+                    AppScreen.SETTINGS -> showSettings()
+                    else -> {}
+                }
+            }
+        )
+
+        setContentView(root)
+    }
+
+    private fun showAllDocuments() {
+        if (::workspaceRoot.isInitialized && currentScreen == AppScreen.WORKSPACE) {
+            saveWorkspaceState()
+        }
+
+        currentScreen = AppScreen.ALL_DOCUMENTS
+        val (root, content) = makeScreenRoot(
+            "All Documents",
+            "Every PDF across your projects."
+        )
+
+        content.addView(
+            makeScreenButton("‹  Back to library") {
+                showProjectLibrary()
+            }
+        )
+
+        val allDocuments = mutableListOf<Pair<ProjectCatalogProject, ProjectCatalogDocument>>()
+        val projects = projectCatalogPersistence.listProjects()
+        if (projects != null) {
+            projects.forEach { project ->
+                project.documents.forEach { document ->
+                    allDocuments += project to document
+                }
+            }
+        }
+
+        if (allDocuments.isEmpty()) {
+            content.addView(
+                makeScreenText(
+                    "No documents yet. Add PDFs to a project from the library."
+                )
+            )
+        } else {
+            content.addView(
+                makeScreenText("DOCUMENTS (${allDocuments.size})", 12f).apply {
+                    letterSpacing = 0.10f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setPadding(dp(4), dp(12), dp(4), dp(6))
+                }
+            )
+
+            allDocuments.forEach { (project, document) ->
+                val documentRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(13), dp(14), dp(13))
+                    background = roundedSurface(
+                        screenSurfaceColor(),
+                        screenBorderColor(),
+                        15
+                    )
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        openCatalogDocument(project, document)
+                    }
+
+                    val pdfMark = TextView(this@MainActivity).apply {
+                        text = "PDF"
+                        textSize = 11f
+                        gravity = Gravity.CENTER
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        setTextColor(
+                            if (isDarkUi()) Color.rgb(255, 191, 191)
+                            else Color.rgb(177, 48, 61)
+                        )
+                        background = roundedSurface(
+                            if (isDarkUi()) Color.rgb(83, 43, 55)
+                            else Color.rgb(255, 239, 240),
+                            if (isDarkUi()) Color.rgb(112, 59, 72)
+                            else Color.rgb(255, 224, 227),
+                            10
+                        )
+                        minWidth = dp(48)
+                        minHeight = dp(48)
+                    }
+
+                    val details = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), 0, dp(8), 0)
+
+                        addView(
+                            TextView(this@MainActivity).apply {
+                                text = document.displayName
+                                textSize = 15f
+                                setTextColor(screenTextColor())
+                                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                maxLines = 2
+                                ellipsize = android.text.TextUtils.TruncateAt.END
+                            }
+                        )
+
+                        addView(
+                            TextView(this@MainActivity).apply {
+                                text = "In ${project.name}"
+                                textSize = 13f
+                                setTextColor(screenSecondaryTextColor())
+                                setPadding(0, dp(4), 0, 0)
+                            }
+                        )
+                    }
+
+                    addView(pdfMark)
+                    addView(
+                        details,
+                        LinearLayout.LayoutParams(
+                            0,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            1f
+                        )
+                    )
+
+                    addView(
+                        TextView(this@MainActivity).apply {
+                            text = "›"
+                            textSize = 25f
+                            setTextColor(screenSecondaryTextColor())
+                        }
+                    )
+                }
+
+                content.addView(
+                    documentRow,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = dp(4)
+                        bottomMargin = dp(4)
+                    }
+                )
+            }
+        }
+
+        content.addView(
+            makeBottomNav(currentScreen) { screen ->
+                when (screen) {
+                    AppScreen.PROJECT_LIBRARY -> showProjectLibrary()
+                    AppScreen.ALL_DOCUMENTS -> showAllDocuments()
+                    AppScreen.SETTINGS -> showSettings()
+                    else -> {}
+                }
+            }
+        )
+
         setContentView(root)
     }
 
@@ -2627,6 +2788,17 @@ documentViewport.setInkTool(InkTool.ERASER)
         content.addView(
             makeScreenButton("‹  Back to library") {
                 showProjectLibrary()
+            }
+        )
+
+        content.addView(
+            makeBottomNav(currentScreen) { screen ->
+                when (screen) {
+                    AppScreen.PROJECT_LIBRARY -> showProjectLibrary()
+                    AppScreen.ALL_DOCUMENTS -> showAllDocuments()
+                    AppScreen.SETTINGS -> showSettings()
+                    else -> {}
+                }
             }
         )
 
@@ -4979,6 +5151,94 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
             setOnClickListener { onClick() }
         }
+    }
+
+    private fun makeBottomNav(
+        current: AppScreen,
+        onTabSelected: (AppScreen) -> Unit
+    ): LinearLayout {
+        val nav =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    0
+                )
+                elevation = dp(4).toFloat()
+            }
+
+        val tabs =
+            listOf(
+                AppScreen.PROJECT_LIBRARY to "Projects",
+                AppScreen.ALL_DOCUMENTS to "All Documents",
+                AppScreen.SETTINGS to "Settings"
+            )
+
+        tabs.forEach { (screen, label) ->
+            val selected = screen == current
+
+            val tab =
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                }
+
+            val icon =
+                TextView(this).apply {
+                    text =
+                        when (screen) {
+                            AppScreen.PROJECT_LIBRARY -> "📁"
+                            AppScreen.ALL_DOCUMENTS -> "📄"
+                            AppScreen.SETTINGS -> "⚙️"
+                            else -> ""
+                        }
+
+                    textSize = 20f
+                    setTextColor(
+                        if (selected) screenAccentColor()
+                        else screenSecondaryTextColor()
+                    )
+                }
+
+            val labelView =
+                TextView(this).apply {
+                    text = label
+                    textSize = 11f
+                    setTextColor(
+                        if (selected) screenAccentColor()
+                        else screenSecondaryTextColor()
+                    )
+                    typeface =
+                        android.graphics.Typeface.create(
+                            "sans-serif-medium",
+                            android.graphics.Typeface.NORMAL
+                        )
+                }
+
+            tab.addView(icon)
+            tab.addView(labelView)
+
+            tab.setOnClickListener {
+                if (screen != current) {
+                    onTabSelected(screen)
+                }
+            }
+
+            nav.addView(
+                tab,
+                LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                )
+            )
+        }
+
+        return nav
     }
 
     override fun onSaveInstanceState(
