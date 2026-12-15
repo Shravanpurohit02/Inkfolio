@@ -4354,103 +4354,135 @@ documentViewport.setInkTool(InkTool.ERASER)
 
 
                 if (restoreState != null) {
-                    workspaceView.restorePersistenceState(
-                        objects =
-                            restoreState.objects,
-                        cameraX =
-                            restoreState.cameraX,
-                        cameraY =
-                            restoreState.cameraY,
-                        zoom =
-                            restoreState.zoom
-                    )
+                    // Prepare workspace data off the main thread so large
+                    // ltproj files (thousands of strokes/objects) don't block
+                    // the UI and trigger an ANR.
+                    val (connectionList, restoredStrokes,
+                         restoredDocumentStrokes) =
+                        withContext(
+                            Dispatchers.IO
+                        ) {
+                            val connections =
+                                restoreState.connections.map { persisted ->
+                                    WorkspaceConnection(
+                                        id =
+                                            persisted.id,
+                                        projectId =
+                                            persisted.projectId,
+                                        from =
+                                            persisted.from,
+                                        to =
+                                            persisted.to,
+                                        type =
+                                            persisted.type
+                                    )
+                                }
 
-                    workspaceConnections.clear()
+                            val strokes =
+                                restoreState.strokes.map { persisted ->
+                                    Stroke(
+                                        id = persisted.id,
+                                        points = persisted.points,
+                                        tool = persisted.tool,
+                                        width = persisted.width,
+                                        opacity = persisted.opacity,
+                                        colorArgb = persisted.colorArgb,
+                                        coordinateSpace =
+                                            persisted.coordinateSpace
+                                    )
+                                }
 
-                    restoreState.connections.forEach { persisted ->
-                        workspaceConnections +=
-                            WorkspaceConnection(
-                                id =
-                                    persisted.id,
-                                projectId =
-                                    persisted.projectId,
-                                from =
-                                    persisted.from,
-                                to =
-                                    persisted.to,
-                                type =
-                                    persisted.type
-                            )
-                    }
-
-                    connectionOverlay.setConnections(
-                        workspaceConnections
-                    )
-
-                    val restoredStrokes =
-                        restoreState.strokes.map { persisted ->
-                            Stroke(
-                                id = persisted.id,
-                                points = persisted.points,
-                                tool = persisted.tool,
-                                width = persisted.width,
-                                opacity = persisted.opacity,
-                                colorArgb = persisted.colorArgb,
-                                coordinateSpace =
-                                    persisted.coordinateSpace
-                            )
-                        }
-
-                    workspaceView.setStrokes(
-                        restoredStrokes
-                    )
-
-                    val restoredDocumentStrokes =
-                        restoreState.documentStrokes.mapNotNull { persisted ->
-                            if (
-                                persisted.pageIndex !in
-                                    pageTexts.indices
-                            ) {
-                                android.util.Log.w(
-                                    "DocumentWorkspace",
-                                    "DOCUMENT_STROKE_REJECTED " +
-                                        "invalidPage=${persisted.pageIndex}"
-                                )
-                                null
-                            } else {
-                                DocumentViewport.DocumentStroke(
-                                    pageIndex =
-                                        persisted.pageIndex,
-                                    stroke =
-                                        Stroke(
-                                            id = persisted.id,
-                                            points = persisted.points,
-                                            tool = persisted.tool,
-                                            width = persisted.width,
-                                            opacity = persisted.opacity,
-                                            colorArgb =
-                                                persisted.colorArgb,
-                                            coordinateSpace =
-                                                persisted.coordinateSpace
+                            val documentStrokes =
+                                restoreState.documentStrokes.mapNotNull {
+                                    persisted ->
+                                    if (
+                                        persisted.pageIndex !in
+                                            pageTexts.indices
+                                    ) {
+                                        android.util.Log.w(
+                                            "DocumentWorkspace",
+                                            "DOCUMENT_STROKE_REJECTED " +
+                                                "invalidPage=" +
+                                                persisted.pageIndex
                                         )
-                                )
-                            }
+                                        null
+                                    } else {
+                                        DocumentViewport.DocumentStroke(
+                                            pageIndex =
+                                                persisted.pageIndex,
+                                            stroke =
+                                                Stroke(
+                                                    id = persisted.id,
+                                                    points = persisted.points,
+                                                    tool = persisted.tool,
+                                                    width = persisted.width,
+                                                    opacity = persisted.opacity,
+                                                    colorArgb =
+                                                        persisted.colorArgb,
+                                                    coordinateSpace =
+                                                        persisted.coordinateSpace
+                                                )
+                                        )
+                                    }
+                                }
+
+                            connections to strokes to documentStrokes
                         }
 
-                    documentViewport.setDocumentStrokes(
-                        restoredDocumentStrokes
-                    )
+                    withContext(
+                        Dispatchers.Main.immediate
+                    ) {
+                        workspaceView.restorePersistenceState(
+                            objects =
+                                restoreState.objects,
+                            cameraX =
+                                restoreState.cameraX,
+                            cameraY =
+                                restoreState.cameraY,
+                            zoom =
+                                restoreState.zoom
+                        )
 
-                    android.util.Log.i(
-                        "DocumentWorkspace",
-                        "PERSISTED_WORKSPACE_RESTORED " +
-                            "objects=${restoreState.objects.size} " +
-                            "strokes=${restoredStrokes.size} " +
-                            "documentId=${restoreState.documentId.value}"
-                    )
+                        workspaceConnections.clear()
+                        workspaceConnections += connectionList
+                        connectionOverlay.setConnections(
+                            workspaceConnections
+                        )
+
+                        workspaceView.setStrokes(
+                            restoredStrokes
+                        )
+
+                        documentViewport.setDocumentStrokes(
+                            restoredDocumentStrokes
+                        )
+
+                        android.util.Log.i(
+                            "DocumentWorkspace",
+                            "PERSISTED_WORKSPACE_RESTORED " +
+                                "objects=" + restoreState.objects.size + " " +
+                                "strokes=" + restoredStrokes.size + " " +
+                                "documentId=" + restoreState.documentId.value
+                        )
+                    }
                 }
 
-                saveWorkspaceState()
+                CrashLogger.logPerformance(
+                    this@MainActivity,
+                    "loadPdf",
+                    "workspace restored"
+                )
+
+                CrashLogger.logPerformance(
+                    this@MainActivity,
+                    "loadPdf",
+                    "saving workspace state"
+                )
+                withContext(
+                    Dispatchers.IO
+                ) {
+                    saveWorkspaceState()
+                }
 
                 statusText.text =
                     "Page 1 of $pageCount • " +
