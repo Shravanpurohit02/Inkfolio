@@ -95,8 +95,10 @@ class MainActivity : Activity() {
     private var selectedCatalogProject: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject? = null
     private enum class AppScreen { PROJECT_LIBRARY, PROJECT_DOCUMENTS, WORKSPACE }
     private enum class ProjectSortOrder { LAST_MODIFIED, ALPHABETICAL, PDF_COUNT }
+    private enum class ProjectFilter { ALL_PROJECTS, RECENT }
     private var currentScreen = AppScreen.PROJECT_LIBRARY
     private var projectSortOrder = ProjectSortOrder.LAST_MODIFIED
+    private var projectFilter = ProjectFilter.ALL_PROJECTS
     private lateinit var addExcerptButton: Button
     private lateinit var selectToolButton: Button
     private lateinit var penToolButton: Button
@@ -2146,6 +2148,38 @@ documentViewport.setInkTool(InkTool.ERASER)
         )
 
         content.addView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }.apply {
+                addView(
+                    makeFilterChip(
+                        "All projects",
+                        projectFilter == ProjectFilter.ALL_PROJECTS
+                    ) {
+                        projectFilter = ProjectFilter.ALL_PROJECTS
+                        showProjectLibrary()
+                    }
+                )
+                addView(
+                    makeFilterChip(
+                        "Recent",
+                        projectFilter == ProjectFilter.RECENT
+                    ) {
+                        projectFilter = ProjectFilter.RECENT
+                        showProjectLibrary()
+                    }
+                )
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(10)
+            }
+        )
+
+        content.addView(
             makeScreenButton("Sort by ${sortOrderLabel()}") {
                 val options = arrayOf("Last modified", "Alphabetical (A–Z)", "PDF count")
                 AlertDialog.Builder(this)
@@ -2161,12 +2195,27 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
         )
 
+        val rawProjects = projects ?: emptyList()
+
+        val filteredProjects: List<ProjectCatalogProject> =
+            when (projectFilter) {
+                ProjectFilter.ALL_PROJECTS -> rawProjects
+                ProjectFilter.RECENT -> {
+                    val cutoff =
+                        System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000L
+                    rawProjects.filter { it.updatedAt >= cutoff }
+                }
+            }
+
         val displayProjects: List<ProjectCatalogProject> =
-            projects?.let { when (projectSortOrder) {
-                ProjectSortOrder.LAST_MODIFIED -> it.sortedByDescending { it.updatedAt }
-                ProjectSortOrder.ALPHABETICAL -> it.sortedBy { it.name.lowercase() }
-                ProjectSortOrder.PDF_COUNT -> it.sortedByDescending { it.documents.size }
-            } } ?: emptyList()
+            when (projectSortOrder) {
+                ProjectSortOrder.LAST_MODIFIED ->
+                    filteredProjects.sortedByDescending { it.updatedAt }
+                ProjectSortOrder.ALPHABETICAL ->
+                    filteredProjects.sortedBy { it.name.lowercase() }
+                ProjectSortOrder.PDF_COUNT ->
+                    filteredProjects.sortedByDescending { it.documents.size }
+            }
 
         if (projects == null) {
             content.addView(
@@ -4153,6 +4202,44 @@ documentViewport.setInkTool(InkTool.ERASER)
             ProjectSortOrder.ALPHABETICAL -> "A–Z"
             ProjectSortOrder.PDF_COUNT -> "PDF count"
         }
+
+    private fun makeFilterChip(
+        label: String,
+        selected: Boolean,
+        onClick: () -> Unit
+    ): Button {
+        return Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setTextColor(
+                if (selected) Color.WHITE else screenSecondaryTextColor()
+            )
+            typeface = android.graphics.Typeface.create(
+                "sans-serif-medium",
+                android.graphics.Typeface.NORMAL
+            )
+            background = roundedSurface(
+                if (selected) screenAccentColor()
+                else screenElevatedSurfaceColor(),
+                if (selected) screenAccentColor()
+                else screenBorderColor(),
+                20
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                leftMargin = dp(4)
+                rightMargin = dp(4)
+                topMargin = dp(4)
+                bottomMargin = dp(4)
+            }
+            setOnClickListener { onClick() }
+        }
+    }
 
     override fun onSaveInstanceState(
         outState: Bundle
