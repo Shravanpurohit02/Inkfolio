@@ -5,6 +5,9 @@
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
+# PDFBox JP2/JPEG2000 decoder is loaded via reflection by R8-shrunk builds
+-keep class com.gemalto.jp2.** { *; }
+
 # If your project uses WebView with JS, uncomment the following
 # and specify the fully qualified class name to the JavaScript interface
 # class:
