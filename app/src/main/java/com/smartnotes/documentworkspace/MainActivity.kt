@@ -21,6 +21,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.PopupWindow
+import java.io.File
 import com.smartnotes.core.model.AnnotationSpace
 import com.smartnotes.core.model.ConnectionId
 import com.smartnotes.core.model.ConnectionType
@@ -95,9 +96,10 @@ class MainActivity : Activity() {
     private lateinit var workspaceRoot: LinearLayout
     private var pendingProjectId: ProjectId? = null
     private var selectedCatalogProject: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject? = null
-    private enum class AppScreen { PROJECT_LIBRARY, PROJECT_DOCUMENTS, WORKSPACE }
+    private enum class AppScreen { PROJECT_LIBRARY, PROJECT_DOCUMENTS, WORKSPACE, SETTINGS }
     private enum class ProjectSortOrder { LAST_MODIFIED, ALPHABETICAL, PDF_COUNT }
     private enum class ProjectFilter { ALL_PROJECTS, RECENT }
+    private const val IMPORT_BACKUP_REQUEST_CODE = 1002
     private var currentScreen = AppScreen.PROJECT_LIBRARY
     private var projectSortOrder = ProjectSortOrder.LAST_MODIFIED
     private var projectFilter = ProjectFilter.ALL_PROJECTS
@@ -204,6 +206,7 @@ class MainActivity : Activity() {
                 }
             }
             AppScreen.PROJECT_DOCUMENTS -> showProjectLibrary()
+            AppScreen.SETTINGS -> showProjectLibrary()
             AppScreen.PROJECT_LIBRARY -> super.onBackPressed()
         }
     }
@@ -2290,6 +2293,12 @@ documentViewport.setInkTool(InkTool.ERASER)
         )
 
         content.addView(
+            makeScreenButton("Settings") {
+                showSettings()
+            }
+        )
+
+        content.addView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -2525,6 +2534,257 @@ documentViewport.setInkTool(InkTool.ERASER)
         }
 
         setContentView(root)
+    }
+
+    private fun showSettings() {
+        if (::workspaceRoot.isInitialized && currentScreen == AppScreen.WORKSPACE) {
+            saveWorkspaceState()
+        }
+
+        currentScreen = AppScreen.SETTINGS
+        val (root, content) = makeScreenRoot(
+            "Settings",
+            "Backup, storage, and app preferences."
+        )
+
+        content.addView(
+            makeScreenText("BACKUP & STORAGE", 12f).apply {
+                letterSpacing = 0.10f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setPadding(dp(4), dp(12), dp(4), dp(6))
+            }
+        )
+
+        content.addView(
+            makeScreenButton("Export backup (.dw)") {
+                exportBackup()
+            }
+        )
+
+        content.addView(
+            makeScreenButton("Import backup (.dw)") {
+                importBackup()
+            }
+        )
+
+        content.addView(
+            makeScreenText(
+                "Export saves your project catalog and all workspace " +
+                    "state to a shareable .dw archive. Import replaces " +
+                    "current data with the archive's contents."
+            )
+        )
+
+        content.addView(
+            makeScreenButton("‹  Back to library") {
+                showProjectLibrary()
+            }
+        )
+
+        setContentView(root)
+    }
+
+    private fun exportBackup() {
+        val catalogEntries =
+            projectCatalogPersistence.exportEntries()
+        val workspaceEntries =
+            workspacePersistence.exportEntries()
+
+        val catalogJson =
+            JSONObject(catalogEntries).toString(2)
+        val workspaceJson =
+            JSONObject(workspaceEntries).toString(2)
+
+        val timestamp =
+            java.text.SimpleDateFormat(
+                "yyyyMMdd_HHmmss",
+                java.util.Locale.getDefault()
+            ).format(java.util.Date())
+        val fileName = "inkfolio_backup_$timestamp.dw"
+        val backupsDir =
+            File(filesDir, "backups").apply { mkdirs() }
+        val backupFile = File(backupsDir, fileName)
+
+        try {
+            java.io.FileOutputStream(backupFile).use { fos ->
+                java.util.zip.ZipOutputStream(fos).use { zip ->
+                    zip.putNextEntry(
+                        java.util.zip.ZipEntry("project_catalog.json")
+                    )
+                    zip.write(catalogJson.toByteArray())
+                    zip.closeEntry()
+
+                    zip.putNextEntry(
+                        java.util.zip.ZipEntry("workspace_persistence.json")
+                    )
+                    zip.write(workspaceJson.toByteArray())
+                    zip.closeEntry()
+                }
+            }
+
+            val uri =
+                FileProvider.getUriForFile(
+                    this,
+                    "${packageName}.files",
+                    backupFile
+                )
+
+            val share =
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+
+            startActivity(
+                Intent.createChooser(share, "Export backup to…")
+            )
+        } catch (error: Exception) {
+            AlertDialog.Builder(this)
+                .setTitle("Export failed")
+                .setMessage(
+                    error.message ?: error.javaClass.simpleName
+                )
+                .setPositiveButton("OK", null)
+                .show()
+        }
+    }
+
+    private fun importBackup() {
+        val intent =
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/zip"
+            }
+        startActivityForResult(
+            intent,
+            IMPORT_BACKUP_REQUEST_CODE
+        )
+    }
+
+    private fun handleImportBackup(data: Intent?) {
+        val uri = data?.data ?: return
+
+        contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+
+        activityScope.launch(Dispatchers.IO) {
+            var importOk = false
+            var importMessage = ""
+
+            contentResolver.openInputStream(uri).use { input ->
+                input ?: run {
+                    importOk = false
+                    importMessage = "Unable to open the selected file."
+                    return@use
+                }
+
+                java.util.zip.ZipInputStream(input).use { zip ->
+                    var catalogEntries: Map<String, String>? = null
+                    var workspaceEntries: Map<String, String>? = null
+
+                    var entry: java.util.zip.ZipEntry?
+                    while (true) {
+                        entry = zip.nextEntry
+                        if (entry == null) break
+
+                        when (entry.name) {
+                            "project_catalog.json" -> {
+                                catalogEntries =
+                                    readZipEntriesAsMap(zip) ?: run {
+                                        importOk = false
+                                        importMessage =
+                                            "Invalid project catalog in backup."
+                                        return@use
+                                    }
+                            }
+                            "workspace_persistence.json" -> {
+                                workspaceEntries =
+                                    readZipEntriesAsMap(zip) ?: run {
+                                        importOk = false
+                                        importMessage =
+                                            "Invalid workspace state in backup."
+                                        return@use
+                                    }
+                            }
+                        }
+                        zip.closeEntry()
+                    }
+
+                    var ok = true
+                    if (catalogEntries != null) {
+                        ok = projectCatalogPersistence.importEntries(
+                            catalogEntries
+                        ) && ok
+                    }
+                    if (workspaceEntries != null) {
+                        ok = workspacePersistence.importEntries(
+                            workspaceEntries
+                        ) && ok
+                    }
+
+                    importOk = ok
+                    if (!ok) {
+                        importMessage =
+                            "The backup archive could not be restored. " +
+                                "Your existing data has not been " +
+                                "intentionally replaced."
+                    }
+                }
+            }
+
+            withContext(Dispatchers.Main.immediate) {
+                if (importOk) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Import complete")
+                        .setMessage(
+                            "Your project catalog and workspace state " +
+                                "have been restored from the backup."
+                        )
+                        .setPositiveButton("OK") { _, _ ->
+                            showProjectLibrary()
+                        }
+                        .setCancelable(false)
+                        .show()
+                } else {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Import failed")
+                        .setMessage(importMessage)
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+        }
+    }
+
+    private fun readZipEntriesAsMap(
+        zip: java.util.zip.ZipInputStream
+    ): Map<String, String>? {
+        val builder = StringBuilder()
+        val buffer = CharArray(8192)
+        val reader =
+            java.io.InputStreamReader(zip, java.nio.charset.StandardCharsets.UTF_8)
+        while (true) {
+            val count = reader.read(buffer)
+            if (count < 0) break
+            builder.append(buffer, 0, count)
+        }
+        return try {
+            val root = JSONObject(builder.toString())
+            val keys = root.keys()
+            val map = mutableMapOf<String, String>()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                map[key] = root.optString(key, "")
+            }
+            map
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun showCreateProjectDialog() {
@@ -3156,6 +3416,15 @@ documentViewport.setInkTool(InkTool.ERASER)
             resultCode,
             data
         )
+
+        when (requestCode) {
+            IMPORT_BACKUP_REQUEST_CODE -> {
+                if (resultCode == RESULT_OK) {
+                    handleImportBackup(data)
+                }
+                return
+            }
+        }
 
         if (
             requestCode !=

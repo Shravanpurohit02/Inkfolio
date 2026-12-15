@@ -845,6 +845,27 @@ class WorkspacePersistence(context: Context) {
         }
     }
 
+    /**
+     * Exports every key/value pair in this persistence store as strings,
+     * suitable for bundling into a .dw backup archive.
+     */
+    fun exportEntries(): Map<String, String> {
+        return preferences.all.entries.associate {
+            it.key to (it.value?.toString() ?: "")
+        }
+    }
+
+    /**
+     * Replaces every entry in this persistence store with the given entries.
+     * Returns false if the durable write fails.
+     */
+    fun importEntries(entries: Map<String, String>): Boolean {
+        return preferences.edit().apply {
+            clear()
+            entries.forEach { (key, value) -> putString(key, value) }
+        }.commit()
+    }
+
     private fun decode(root: JSONObject): PersistedWorkspaceState {
         val version = root.optInt(KEY_VERSION, -1)
 

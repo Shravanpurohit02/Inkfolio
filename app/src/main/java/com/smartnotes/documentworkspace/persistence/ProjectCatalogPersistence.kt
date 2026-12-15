@@ -577,6 +577,29 @@ class ProjectCatalogPersistence(context: Context) {
      * library UI. Returns null when no catalog exists or its contents
      * cannot be trusted.
      */
+    /**
+     * Exports every key/value pair in this persistence store as strings,
+     * suitable for bundling into a .dw backup archive.
+     */
+    @Synchronized
+    fun exportEntries(): Map<String, String> {
+        return preferences.all.entries.associate {
+            it.key to (it.value?.toString() ?: "")
+        }
+    }
+
+    /**
+     * Replaces every entry in this persistence store with the given entries.
+     * Returns false if the durable write fails.
+     */
+    @Synchronized
+    fun importEntries(entries: Map<String, String>): Boolean {
+        return preferences.edit().apply {
+            clear()
+            entries.forEach { (key, value) -> putString(key, value) }
+        }.commit()
+    }
+
     @Synchronized
     fun readCatalogJson(): String? {
         val encoded =

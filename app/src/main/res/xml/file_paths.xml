@@ -3,4 +3,7 @@
     <files-path
         name="liquidtext_imports"
         path="imported_ltproj/" />
+    <files-path
+        name="backups"
+        path="backups/" />
 </paths>
