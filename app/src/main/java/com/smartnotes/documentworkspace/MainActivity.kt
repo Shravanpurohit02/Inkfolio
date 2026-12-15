@@ -2585,7 +2585,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
         }
 
-        content.addView(
+        root.addView(
             makeBottomNav(currentScreen) { screen ->
                 when (screen) {
                     AppScreen.PROJECT_LIBRARY -> showProjectLibrary()
@@ -2734,7 +2734,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
         }
 
-        content.addView(
+        root.addView(
             makeBottomNav(currentScreen) { screen ->
                 when (screen) {
                     AppScreen.PROJECT_LIBRARY -> showProjectLibrary()
@@ -2793,7 +2793,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
         )
 
-        content.addView(
+        root.addView(
             makeBottomNav(currentScreen) { screen ->
                 when (screen) {
                     AppScreen.PROJECT_LIBRARY -> showProjectLibrary()
