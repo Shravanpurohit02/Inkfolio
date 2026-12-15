@@ -678,6 +678,36 @@ class DocumentViewport(
         }
     }
 
+    /**
+     * Scrolls the viewport so the given page is centered (or as close as
+     * possible) within the visible area.
+     */
+    fun scrollToPage(pageIndex: Int) {
+        require(pageIndex in pages.indices) {
+            "Page index is outside the loaded document."
+        }
+
+        if (height <= 0 || zoom <= 0f) return
+
+        val rect = pageRects[pageIndex]
+        val viewportHeightUnscaled = height.toFloat() / zoom
+
+        // Center the page vertically in the viewport.
+        val targetScrollYUnscaled =
+            (rect.top + rect.bottom) / 2 - viewportHeightUnscaled / 2
+
+        val maxScrollYUnscaled =
+            (contentHeight * zoom - height.toFloat()).coerceAtLeast(0f) / zoom
+
+        scrollYPosition =
+            targetScrollYUnscaled
+                .coerceAtLeast(0f)
+                .coerceAtMost(maxScrollYUnscaled) *
+                zoom
+
+        invalidate()
+    }
+
     fun setPageBitmap(
         pageIndex: Int,
         bitmap: Bitmap

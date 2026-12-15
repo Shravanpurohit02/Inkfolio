@@ -88,6 +88,8 @@ class MainActivity : Activity() {
     private var selectedConnection: WorkspaceConnection? = null
 
     private lateinit var statusText: TextView
+    private lateinit var pageIndicator: TextView
+    private lateinit var pageNumberInput: EditText
     private lateinit var openButton: Button
     private lateinit var projectsButton: Button
     private lateinit var workspaceRoot: LinearLayout
@@ -538,6 +540,146 @@ documentViewport.setInkTool(InkTool.ERASER)
 
         root.addView(
             statusText,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val pageControlRow =
+            LinearLayout(this).apply {
+                orientation =
+                    LinearLayout.HORIZONTAL
+
+                gravity =
+                    Gravity.CENTER_VERTICAL
+
+                setPadding(
+                    dp(14),
+                    dp(6),
+                    dp(14),
+                    dp(6)
+                )
+
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    0
+                )
+
+                elevation = dp(2).toFloat()
+            }
+
+        pageIndicator =
+            TextView(this).apply {
+                text =
+                    "No PDF opened"
+
+                textSize =
+                    15f
+
+                setTextColor(screenSecondaryTextColor())
+
+                typeface = android.graphics.Typeface.create(
+                    "sans-serif-medium",
+                    android.graphics.Typeface.NORMAL
+                )
+
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+            }
+
+        pageControlRow.addView(pageIndicator)
+
+        pageNumberInput =
+            EditText(this).apply {
+                hint =
+                    "Page"
+
+                setSingleLine(true)
+
+                textSize =
+                    14f
+
+                setTextColor(screenTextColor())
+
+                setHintTextColor(screenSecondaryTextColor())
+
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+
+                background = roundedSurface(
+                    screenElevatedSurfaceColor(),
+                    screenBorderColor(),
+                    10
+                )
+
+                setInputType(
+                    android.text.InputType.TYPE_CLASS_NUMBER
+                )
+
+                layoutParams =
+                    LinearLayout.LayoutParams(
+                        dp(70),
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        leftMargin = dp(10)
+                        rightMargin = dp(8)
+                    }
+            }
+
+        pageControlRow.addView(pageNumberInput)
+
+        val goButton =
+            Button(this).apply {
+                text =
+                    "Go"
+
+                isAllCaps = false
+
+                textSize =
+                    13f
+
+                setPadding(dp(14), dp(6), dp(14), dp(6))
+
+                setTextColor(
+                    if (isDarkUi()) Color.rgb(22, 24, 42) else Color.WHITE
+                )
+
+                typeface = android.graphics.Typeface.create(
+                    "sans-serif-medium",
+                    android.graphics.Typeface.NORMAL
+                )
+
+                background = roundedSurface(
+                    screenAccentColor(),
+                    screenAccentColor(),
+                    10
+                )
+
+                setOnClickListener {
+                    val input =
+                        pageNumberInput.text.toString().trim()
+
+                    if (input.isBlank()) {
+                        pageNumberInput.error = "Enter a page number"
+                        return@setOnClickListener
+                    }
+
+                    val page =
+                        input.toIntOrNull()
+
+                    if (page == null) {
+                        pageNumberInput.error = "Invalid page number"
+                        return@setOnClickListener
+                    }
+
+                    goToPage(page)
+                }
+            }
+
+        pageControlRow.addView(goButton)
+
+        root.addView(
+            pageControlRow,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -3487,6 +3629,8 @@ documentViewport.setInkTool(InkTool.ERASER)
                   openButton.isEnabled = true
                   progressBar.visibility = ProgressBar.GONE
 
+                  updatePageIndicator()
+
                   statusText.text =
                       "Page 1 of $pageCount • Text extraction pending"
 
@@ -3966,6 +4110,108 @@ documentViewport.setInkTool(InkTool.ERASER)
         renderedPageIndex = -1
 
         pageTexts.clear()
+
+        updatePageIndicator()
+    }
+
+    private fun updatePageIndicator() {
+        if (loadedPageCount <= 0) {
+            pageIndicator.text = "No PDF opened"
+            pageNumberInput.isEnabled = false
+            return
+        }
+
+        val currentPage =
+            renderedPageIndex.coerceAtLeast(0) + 1
+
+        pageIndicator.text = "Page $currentPage of $loadedPageCount"
+        pageNumberInput.isEnabled = true
+    }
+
+    private fun goToPage(pageNumber: Int) {
+        val handle = documentHandle
+        if (handle == null || loadedPageCount <= 0) return
+
+        val pageIndex = pageNumber - 1
+
+        if (pageIndex !in 0 until loadedPageCount) {
+            AlertDialog.Builder(this)
+                .setTitle("Invalid page")
+                .setMessage(
+                    "Page $pageNumber is out of range. " +
+                        "This document has $loadedPageCount pages."
+                )
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        // Cancel in-progress render/text jobs for this navigation.
+        documentRenderJob?.cancel()
+        documentTextJob?.cancel()
+        highResolutionRenderJob?.cancel()
+
+        activityScope.launch(Dispatchers.IO) {
+            try {
+                val renderedPage =
+                    documentEngine.render(
+                        handle,
+                        pageIndex,
+                        RenderViewport(
+                            widthPixels = RENDER_WIDTH_PIXELS,
+                            heightPixels = RENDER_HEIGHT_PIXELS,
+                            scale = 1.0f
+                        )
+                    )
+
+                withContext(Dispatchers.Main.immediate) {
+                    if (documentHandle != handle) {
+                        if (!renderedPage.bitmap.isRecycled) {
+                            renderedPage.bitmap.recycle()
+                        }
+                        return@withContext
+                    }
+
+                    documentViewport.setPageBitmap(
+                        pageIndex = pageIndex,
+                        bitmap = renderedPage.bitmap
+                    )
+
+                    documentViewport.scrollToPage(pageIndex)
+
+                    renderedPageIndex = pageIndex
+
+                    updatePageIndicator()
+
+                    statusText.text =
+                        "Page $pageNumber of $loadedPageCount"
+
+                    android.util.Log.i(
+                        "DocumentWorkspace",
+                        "PDF_GOTO_PAGE page=$pageNumber"
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (renderError: Exception) {
+                android.util.Log.e(
+                    "DocumentWorkspace",
+                    "PDF_GOTO_PAGE_FAILED",
+                    renderError
+                )
+
+                withContext(Dispatchers.Main.immediate) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Go to page failed")
+                        .setMessage(
+                            renderError.message
+                                ?: renderError.javaClass.simpleName
+                        )
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+        }
     }
 
     private fun resolveDisplayName(
