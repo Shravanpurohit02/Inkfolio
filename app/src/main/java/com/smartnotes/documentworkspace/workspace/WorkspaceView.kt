@@ -188,6 +188,13 @@ class WorkspaceView(
 
     private var activeInkTool:
         InkTool? = null
+
+    /** Custom ink color for PEN/HIGHLIGHTER strokes; null means tool default. */
+    private var currentInkColor: Int? = null
+
+    /** Custom stroke width for PEN/HIGHLIGHTER strokes; null means tool default. */
+    private var currentInkWidth: Float? = null
+
     private var fingerNavigationInProgress = false
     private var activeGestureInkTool: InkTool? = null
 
@@ -347,6 +354,15 @@ class WorkspaceView(
 
     fun getInkTool(): InkTool? {
         return activeInkTool
+    }
+
+    /**
+     * Sets a custom ink color and/or stroke width for PEN and HIGHLIGHTER
+     * strokes. Pass null for either argument to fall back to the tool default.
+     */
+    fun setInkStyle(color: Int?, width: Float?) {
+        currentInkColor = color
+        currentInkWidth = width
     }
 
     fun setStrokes(
@@ -953,10 +969,10 @@ class WorkspaceView(
             width =
                 when (tool) {
                     InkTool.PEN ->
-                        WORKSPACE_PEN_WIDTH
+                        currentInkWidth ?: WORKSPACE_PEN_WIDTH
 
                     InkTool.HIGHLIGHTER ->
-                        WORKSPACE_HIGHLIGHTER_WIDTH
+                        currentInkWidth ?: WORKSPACE_HIGHLIGHTER_WIDTH
 
                     InkTool.ERASER ->
                         WORKSPACE_PEN_WIDTH
@@ -976,10 +992,10 @@ class WorkspaceView(
                 when (tool) {
                     InkTool.PEN,
                     InkTool.ERASER ->
-                        WORKSPACE_PEN_COLOR
+                        currentInkColor ?: WORKSPACE_PEN_COLOR
 
                     InkTool.HIGHLIGHTER ->
-                        WORKSPACE_HIGHLIGHTER_COLOR
+                        currentInkColor ?: WORKSPACE_HIGHLIGHTER_COLOR
                 },
             coordinateSpace =
                 AnnotationSpace.WORKSPACE

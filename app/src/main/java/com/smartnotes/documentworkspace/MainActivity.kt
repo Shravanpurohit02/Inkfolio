@@ -115,6 +115,14 @@ class MainActivity : Activity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var documentViewport: DocumentViewport
     private lateinit var workspaceView: WorkspaceView
+    private lateinit var inkColorSwatch: Button
+    private lateinit var inkWidthButton: Button
+
+    /** Currently selected ink color for PEN/HIGHLIGHTER strokes. */
+    private var currentInkColor: Int = 0xFF202020
+
+    /** Currently selected stroke width in dp for PEN/HIGHLIGHTER strokes. */
+    private var currentInkWidthDp: Float = 2.5f
     private lateinit var connectionOverlay: ConnectionOverlayView
 
     private val documentEngine by lazy {
@@ -353,6 +361,25 @@ class MainActivity : Activity() {
 
                 setOnClickListener {
                     deleteSelectedConnection()
+                }
+            }
+
+        inkColorSwatch =
+            Button(this).apply {
+                text = ""
+                contentDescription = "Ink color"
+                setBackgroundColor(currentInkColor)
+                setOnClickListener {
+                    showInkColorPicker()
+                }
+            }
+
+        inkWidthButton =
+            Button(this).apply {
+                text = "${currentInkWidthDp.toInt()}pt"
+                contentDescription = "Ink width"
+                setOnClickListener {
+                    showInkWidthPicker()
                 }
             }
 
@@ -840,6 +867,28 @@ documentViewport.setInkTool(InkTool.ERASER)
                         dp(44),
                         dp(44)
                     )
+                )
+
+                addView(
+                    inkColorSwatch,
+                    LinearLayout.LayoutParams(
+                        dp(36),
+                        dp(36)
+                    ).apply {
+                        leftMargin = dp(6)
+                        rightMargin = dp(6)
+                    }
+                )
+
+                addView(
+                    inkWidthButton,
+                    LinearLayout.LayoutParams(
+                        dp(36),
+                        dp(36)
+                    ).apply {
+                        leftMargin = dp(6)
+                        rightMargin = dp(6)
+                    }
                 )
             }
 
@@ -2785,6 +2834,61 @@ documentViewport.setInkTool(InkTool.ERASER)
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun showInkColorPicker() {
+        val colors = mapOf(
+            "Black" to 0xFF202020,
+            "Red" to 0xFFFF0000,
+            "Blue" to 0xFF0000FF,
+            "Green" to 0xFF008000,
+            "Purple" to 0xFF800080,
+            "Orange" to 0xFFFF8800,
+            "Yellow" to 0xFFFFFF00,
+            "Teal" to 0xFF008080
+        )
+
+        val items = colors.keys.toTypedArray()
+        val selected = colors.entries.first { it.value == currentInkColor }.key
+
+        AlertDialog.Builder(this)
+            .setTitle("Ink color")
+            .setSingleChoiceItems(items, items.indexOf(selected)) { _, which ->
+                currentInkColor = colors[items[which]]!!
+                inkColorSwatch.setBackgroundColor(currentInkColor)
+                applyInkStyle()
+            }
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun showInkWidthPicker() {
+        val widths = listOf(1f, 2f, 3f, 4f, 5f, 6f, 8f, 10f)
+        val items = widths.map { "${it.toInt()}pt" }.toTypedArray()
+        val selected = currentInkWidthDp
+        val selectedIndex = widths.indexOfFirst { it >= selected - 0.01f && it <= selected + 0.01f }
+            .coerceAtLeast(0)
+
+        AlertDialog.Builder(this)
+            .setTitle("Stroke width")
+            .setSingleChoiceItems(items, selectedIndex) { _, which ->
+                currentInkWidthDp = widths[which]
+                inkWidthButton.text = "${currentInkWidthDp.toInt()}pt"
+                applyInkStyle()
+            }
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun applyInkStyle() {
+        documentViewport.setInkStyle(
+            color = currentInkColor,
+            width = dp(currentInkWidthDp.toInt())
+        )
+        workspaceView.setInkStyle(
+            color = currentInkColor,
+            width = dp(currentInkWidthDp.toInt())
+        )
     }
 
     private fun showCreateProjectDialog() {

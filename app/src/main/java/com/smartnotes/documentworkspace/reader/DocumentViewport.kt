@@ -153,6 +153,13 @@ class DocumentViewport(
     private var lastTouchY = 0f
 
     private var activeInkTool: InkTool? = null
+
+    /** Custom ink color for PEN/HIGHLIGHTER strokes; null means tool default. */
+    private var currentInkColor: Int? = null
+
+    /** Custom stroke width for PEN/HIGHLIGHTER strokes; null means tool default. */
+    private var currentInkWidth: Float? = null
+
     private var fingerNavigationInProgress = false
     private val strokes = ArrayList<Stroke>()
     private var activeStroke: Stroke? = null
@@ -1067,6 +1074,15 @@ class DocumentViewport(
 
     fun getInkTool(): InkTool? = activeInkTool
 
+    /**
+     * Sets a custom ink color and/or stroke width for PEN and HIGHLIGHTER
+     * strokes. Pass null for either argument to fall back to the tool default.
+     */
+    fun setInkStyle(color: Int?, width: Float?) {
+        currentInkColor = color
+        currentInkWidth = width
+    }
+
     fun setStrokes(newStrokes: List<Stroke>) {
         require(newStrokes.all { it.coordinateSpace == AnnotationSpace.DOCUMENT }) {
             "DocumentViewport accepts only document-space strokes"
@@ -1629,8 +1645,8 @@ class DocumentViewport(
 
     private fun widthForTool(tool: InkTool): Float {
         return when (tool) {
-            InkTool.PEN -> dpFloat(PEN_WIDTH)
-            InkTool.HIGHLIGHTER -> dpFloat(HIGHLIGHTER_WIDTH)
+            InkTool.PEN -> currentInkWidth ?: dpFloat(PEN_WIDTH)
+            InkTool.HIGHLIGHTER -> currentInkWidth ?: dpFloat(HIGHLIGHTER_WIDTH)
             InkTool.ERASER -> dpFloat(ERASER_RADIUS)
         }
     }
@@ -1645,9 +1661,9 @@ class DocumentViewport(
 
     private fun colorForTool(tool: InkTool): Int {
         return when (tool) {
-            InkTool.PEN -> PEN_COLOR
-            InkTool.HIGHLIGHTER -> HIGHLIGHTER_COLOR
-            InkTool.ERASER -> PEN_COLOR
+            InkTool.PEN -> currentInkColor ?: PEN_COLOR
+            InkTool.HIGHLIGHTER -> currentInkColor ?: HIGHLIGHTER_COLOR
+            InkTool.ERASER -> currentInkColor ?: PEN_COLOR
         }
     }
 
