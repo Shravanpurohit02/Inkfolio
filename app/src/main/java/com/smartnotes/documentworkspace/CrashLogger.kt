@@ -98,7 +98,7 @@ object CrashLogger {
      * Appends a performance timing entry to filesDir/performance_log.txt.
      * Use this to trace slow operations such as workspace/PDF loading.
      */
-    fun logPerformance(tag: String, message: String, context: Context) {
+    fun logPerformance(context: Context, tag: String, message: String) {
         val logFile = File(context.filesDir, "performance_log.txt")
         val line = "${DATE_FORMAT.format(Date())}  [$tag]  $message"
         try {
@@ -110,20 +110,4 @@ object CrashLogger {
             // Best-effort logging; ignore failures.
         }
     }
-}
-
-/**
- * Convenience extension to time a block of code and log the elapsed ms.
- */
-inline fun <T> CrashLogger.timeBlock(
-    context: Context,
-    tag: String,
-    operation: String,
-    block: () -> T
-): T {
-    val start = System.currentTimeMillis()
-    val result = block()
-    val elapsed = System.currentTimeMillis() - start
-    CrashLogger.logPerformance(tag, "$operation took ${elapsed}ms", context)
-    return result
 }
