@@ -22,6 +22,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.PopupWindow
 import java.io.File
+import org.json.JSONObject
 import com.smartnotes.core.model.AnnotationSpace
 import com.smartnotes.core.model.ConnectionId
 import com.smartnotes.core.model.ConnectionType
@@ -47,6 +48,7 @@ import com.smartnotes.documentworkspace.persistence.PersistedDocumentStroke
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceConnection
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceStroke
 import com.smartnotes.documentworkspace.persistence.WorkspacePersistence
+import com.smartnotes.documentworkspace.persistence.ProjectCatalogDocument
 import com.smartnotes.documentworkspace.persistence.ProjectCatalogPersistence
 import com.smartnotes.documentworkspace.persistence.ProjectCatalogProject
 import com.smartnotes.documentworkspace.importer.LtprojArchiveImporter
@@ -99,7 +101,7 @@ class MainActivity : Activity() {
     private enum class AppScreen { PROJECT_LIBRARY, PROJECT_DOCUMENTS, WORKSPACE, SETTINGS, ALL_DOCUMENTS }
     private enum class ProjectSortOrder { LAST_MODIFIED, ALPHABETICAL, PDF_COUNT }
     private enum class ProjectFilter { ALL_PROJECTS, RECENT }
-    private const val IMPORT_BACKUP_REQUEST_CODE = 1002
+    private val IMPORT_BACKUP_REQUEST_CODE = 1002
     private var currentScreen = AppScreen.PROJECT_LIBRARY
     private var projectSortOrder = ProjectSortOrder.LAST_MODIFIED
     private var projectFilter = ProjectFilter.ALL_PROJECTS
@@ -119,7 +121,7 @@ class MainActivity : Activity() {
     private lateinit var inkWidthButton: Button
 
     /** Currently selected ink color for PEN/HIGHLIGHTER strokes. */
-    private var currentInkColor: Int = 0xFF202020
+    private var currentInkColor: Int = 0xFF202020.toInt()
 
     /** Currently selected stroke width in dp for PEN/HIGHLIGHTER strokes. */
     private var currentInkWidthDp: Float = 2.5f
@@ -3010,14 +3012,14 @@ documentViewport.setInkTool(InkTool.ERASER)
 
     private fun showInkColorPicker() {
         val colors = mapOf(
-            "Black" to 0xFF202020,
-            "Red" to 0xFFFF0000,
-            "Blue" to 0xFF0000FF,
-            "Green" to 0xFF008000,
-            "Purple" to 0xFF800080,
-            "Orange" to 0xFFFF8800,
-            "Yellow" to 0xFFFFFF00,
-            "Teal" to 0xFF008080
+            "Black" to 0xFF202020.toInt(),
+            "Red" to 0xFFFF0000.toInt(),
+            "Blue" to 0xFF0000FF.toInt(),
+            "Green" to 0xFF008000.toInt(),
+            "Purple" to 0xFF800080.toInt(),
+            "Orange" to 0xFFFF8800.toInt(),
+            "Yellow" to 0xFFFFFF00.toInt(),
+            "Teal" to 0xFF008080.toInt()
         )
 
         val items = colors.keys.toTypedArray()
@@ -3055,11 +3057,11 @@ documentViewport.setInkTool(InkTool.ERASER)
     private fun applyInkStyle() {
         documentViewport.setInkStyle(
             color = currentInkColor,
-            width = dp(currentInkWidthDp.toInt())
+            width = dp(currentInkWidthDp.toInt()).toFloat()
         )
         workspaceView.setInkStyle(
             color = currentInkColor,
-            width = dp(currentInkWidthDp.toInt())
+            width = dp(currentInkWidthDp.toInt()).toFloat()
         )
     }
 
