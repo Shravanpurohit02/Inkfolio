@@ -189,6 +189,9 @@ class MainActivity : Activity() {
     ) {
         super.onCreate(savedInstanceState)
 
+        // Install crash logger before anything else so startup crashes are captured.
+        CrashLogger.install(this)
+
         buildReaderUi()
         showProjectLibrary()
     }
@@ -4023,86 +4026,93 @@ documentViewport.setInkTool(InkTool.ERASER)
         clearRenderedBitmaps()
 
         activityScope.launch {
-            var openedHandle:
-                DocumentHandle? = null
+            CrashLogger.timeBlock(this@MainActivity, "loadPdf", "total PDF load") {
+                var openedHandle:
+                    DocumentHandle? = null
 
-            try {
-                documentHandle?.let {
-                    previousHandle ->
-                    withContext(
-                        Dispatchers.IO
-                    ) {
-                        documentEngine.close(
-                            previousHandle
-                        )
-                    }
-                }
-
-                documentHandle =
-                    null
-
-                val result =
-                    withContext(
-                        Dispatchers.IO
-                    ) {
-                        val handle =
-                            documentEngine.open(
-                                DocumentSource(
-                                    uri =
-                                        uri.toString(),
-                                    displayName =
-                                        resolveDisplayName(
-                                            uri
-                                        )
+                try {
+                    documentHandle?.let {
+                        previousHandle ->
+                        CrashLogger.timeBlock(this@MainActivity, "loadPdf", "close previous document") {
+                            withContext(
+                                Dispatchers.IO
+                            ) {
+                                documentEngine.close(
+                                    previousHandle
                                 )
-                            )
+                            }
+                        }
+                    }
 
-                        openedHandle =
-                            handle
+                    documentHandle =
+                        null
 
-                        val pageCount =
-                            documentEngine.pageCount(
-                                handle
-                            )
+                    val result =
+                        CrashLogger.timeBlock(this@MainActivity, "loadPdf", "documentEngine.open + pageCount") {
+                            withContext(
+                                Dispatchers.IO
+                            ) {
+                                val handle =
+                                    documentEngine.open(
+                                        DocumentSource(
+                                            uri =
+                                                uri.toString(),
+                                            displayName =
+                                                resolveDisplayName(
+                                                    uri
+                                                )
+                                        )
+                                    )
 
-                        require(
-                            pageCount > 0
-                        ) {
-                            "The selected PDF contains no pages."
+                                openedHandle =
+                                    handle
+
+                                val pageCount =
+                                    documentEngine.pageCount(
+                                        handle
+                                    )
+
+                                require(
+                                    pageCount > 0
+                                ) {
+                                    "The selected PDF contains no pages."
+                                }
+
+                                handle to pageCount
+                            }
                         }
 
-                        handle to pageCount
-                    }
+                    documentHandle =
+                        result.first
 
-                documentHandle =
-                    result.first
+                    openedHandle =
+                        null
 
-                openedHandle =
-                    null
+                    val handle =
+                        result.first
 
-                val handle =
-                    result.first
+                    val pageCount =
+                        result.second
 
-                val pageCount =
-                    result.second
+                    documentRenderJob?.cancel()
+                    documentRenderJob = null
 
-                  documentRenderJob?.cancel()
-                  documentRenderJob = null
+                    loadedPageCount = pageCount
+                    renderedPageIndex = -1
 
-                  loadedPageCount = pageCount
-                  renderedPageIndex = -1
+                    statusText.text =
+                        "Preparing $pageCount pages…"
 
-                  statusText.text =
-                      "Preparing $pageCount pages…"
-
-                  val pageSizes =
-                      withContext(
-                          Dispatchers.IO
-                      ) {
-                          documentEngine.pageSizes(
-                              handle
-                          )
-                      }
+                    val pageSizes =
+                        CrashLogger.timeBlock(this@MainActivity, "loadPdf", "documentEngine.pageSizes") {
+                            withContext(
+                                Dispatchers.IO
+                            ) {
+                                documentEngine.pageSizes(
+                                    handle
+                                )
+                            }
+                        }
 
                   require(
                       pageSizes.size == pageCount
