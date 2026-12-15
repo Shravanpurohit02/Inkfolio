@@ -2017,6 +2017,118 @@ documentViewport.setInkTool(InkTool.ERASER)
             "A focused home for your projects, PDFs, and connected notes."
         )
 
+        val projects = projectCatalogPersistence.listProjects()
+        val lastWorkspace = workspacePersistence.load()
+
+        val continueProject: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject? =
+            when {
+                projects == null -> null
+                lastWorkspace != null ->
+                    projects.firstOrNull { it.id == lastWorkspace.projectId.value }
+                        ?: projects.maxByOrNull { it.updatedAt }
+                else -> projects.maxByOrNull { it.updatedAt }
+            }
+
+        if (continueProject != null) {
+            content.addView(
+                makeScreenText("CONTINUE WORKING", 12f).apply {
+                    letterSpacing = 0.10f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                }
+            )
+
+            val continueCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(18), dp(16), dp(18), dp(16))
+                background = roundedSurface(
+                    screenElevatedSurfaceColor(),
+                    screenBorderColor(),
+                    18
+                )
+            }
+
+            continueCard.addView(
+                TextView(this).apply {
+                    text = continueProject.name
+                    textSize = 20f
+                    setTextColor(screenTextColor())
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+            )
+
+            val pdfCount = continueProject.documents.size
+            val pdfLabel = if (pdfCount == 1) "1 PDF" else "$pdfCount PDFs"
+            val meta = "$pdfLabel · ${formatRelativeEditedTime(continueProject.updatedAt)} · Canvas workspace"
+            continueCard.addView(
+                TextView(this).apply {
+                    text = meta
+                    textSize = 13f
+                    setTextColor(screenSecondaryTextColor())
+                    setPadding(0, dp(6), 0, dp(12))
+                }
+            )
+
+            val resumeButton = Button(this).apply {
+                text = "Resume"
+                isAllCaps = false
+                textSize = 15f
+                minHeight = dp(48)
+                setPadding(dp(18), dp(10), dp(18), dp(10))
+                setTextColor(if (isDarkUi()) Color.rgb(22, 24, 42) else Color.WHITE)
+                typeface = android.graphics.Typeface.create(
+                    "sans-serif-medium",
+                    android.graphics.Typeface.NORMAL
+                )
+                background = roundedSurface(
+                    screenAccentColor(),
+                    screenAccentColor(),
+                    14
+                )
+                setOnClickListener {
+                    val matchingWorkspace =
+                        if (lastWorkspace != null &&
+                            lastWorkspace.projectId.value == continueProject.id
+                        ) {
+                            lastWorkspace
+                        } else {
+                            null
+                        }
+
+                    if (matchingWorkspace != null) {
+                        selectedCatalogProject = continueProject
+                        currentScreen = AppScreen.WORKSPACE
+                        setContentView(workspaceRoot)
+                        loadPdf(
+                            uri = Uri.parse(matchingWorkspace.sourceUri),
+                            restoreState = matchingWorkspace
+                        )
+                    } else {
+                        showProjectDocuments(continueProject)
+                    }
+                }
+            }
+            continueCard.addView(
+                resumeButton,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+
+            content.addView(
+                continueCard,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(6)
+                    bottomMargin = dp(18)
+                }
+            )
+        }
+
         content.addView(
             makeScreenText("PROJECTS", 12f).apply {
                 letterSpacing = 0.10f
@@ -2030,7 +2142,6 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
         )
 
-        val projects = projectCatalogPersistence.listProjects()
         if (projects == null) {
             content.addView(
                 makeScreenText(
@@ -2126,14 +2237,34 @@ documentViewport.setInkTool(InkTool.ERASER)
                                 ellipsize = android.text.TextUtils.TruncateAt.END
                             }
                         )
+
+                        val pdfCount = project.documents.size
+                        val pdfLabel = if (pdfCount == 1) "1 PDF" else "$pdfCount PDFs"
+                        val metaText =
+                            if (pdfCount == 0) {
+                                "$pdfLabel · ${formatRelativeEditedTime(project.updatedAt)}"
+                            } else {
+                                "$pdfLabel · ${formatRelativeEditedTime(project.updatedAt)}"
+                            }
                         addView(
                             TextView(this@MainActivity).apply {
-                                text = "${project.documents.size} PDFs"
+                                text = metaText
                                 textSize = 13f
                                 setTextColor(screenSecondaryTextColor())
                                 setPadding(0, dp(4), 0, 0)
                             }
                         )
+
+                        if (pdfCount == 0) {
+                            addView(
+                                TextView(this@MainActivity).apply {
+                                    text = "Empty workspace · Tap to add PDFs or take notes"
+                                    textSize = 12f
+                                    setTextColor(screenSecondaryTextColor())
+                                    setPadding(0, dp(6), 0, 0)
+                                }
+                            )
+                        }
                     }
 
                     topRow.addView(folderMark)
@@ -2174,34 +2305,6 @@ documentViewport.setInkTool(InkTool.ERASER)
                     }
                 )
             }
-        }
-
-        val lastWorkspace = workspacePersistence.load()
-        if (lastWorkspace != null) {
-            content.addView(
-                makeScreenText("RECENT WORK", 12f).apply {
-                    letterSpacing = 0.10f
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    setPadding(dp(4), dp(22), dp(4), dp(4))
-                }
-            )
-            content.addView(
-                makeScreenButton(
-                    "Continue last workspace: ${lastWorkspace.displayName}"
-                ) {
-                    selectedCatalogProject =
-                        projectCatalogPersistence.listProjects()
-                            ?.firstOrNull {
-                                it.id == lastWorkspace.projectId.value
-                            }
-                    currentScreen = AppScreen.WORKSPACE
-                    setContentView(workspaceRoot)
-                    loadPdf(
-                        uri = Uri.parse(lastWorkspace.sourceUri),
-                        restoreState = lastWorkspace
-                    )
-                }
-            )
         }
 
         setContentView(root)
@@ -3982,6 +4085,40 @@ documentViewport.setInkTool(InkTool.ERASER)
             value *
                 resources.displayMetrics.density
             ).toInt()
+    }
+
+    private fun formatRelativeEditedTime(
+        timestampMs: Long
+    ): String {
+        if (timestampMs <= 0L) return "Edited just now"
+        val now = System.currentTimeMillis()
+        val diff = (now - timestampMs).coerceAtLeast(0L)
+        val minute = 60_000L
+        val hour = 60 * minute
+        val day = 24 * hour
+        return when {
+            diff < minute -> "Edited just now"
+            diff < hour -> {
+                val minutes = (diff / minute).toInt().coerceAtLeast(1)
+                "Edited ${minutes} min ago"
+            }
+            diff < day -> {
+                val hours = (diff / hour).toInt().coerceAtLeast(1)
+                if (hours == 1) "Edited 1 hour ago" else "Edited $hours hours ago"
+            }
+            diff < 2 * day -> "Edited yesterday"
+            diff < 7 * day -> {
+                val days = (diff / day).toInt()
+                "Edited $days days ago"
+            }
+            else -> {
+                val formatted = java.text.SimpleDateFormat(
+                    "MMM d",
+                    java.util.Locale.getDefault()
+                ).format(java.util.Date(timestampMs))
+                "Edited $formatted"
+            }
+        }
     }
 
     override fun onSaveInstanceState(
