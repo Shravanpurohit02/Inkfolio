@@ -4426,7 +4426,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                                     }
                                 }
 
-                            connections to strokes to documentStrokes
+                            Triple(connections, strokes, documentStrokes)
                         }
 
                     withContext(
@@ -4444,7 +4444,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                         )
 
                         workspaceConnections.clear()
-                        workspaceConnections += connectionList
+                        workspaceConnections.addAll(connectionList)
                         connectionOverlay.setConnections(
                             workspaceConnections
                         )
