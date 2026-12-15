@@ -6,6 +6,49 @@ set -o pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
+java_major_version() {
+    local java_path="$1"
+    local version
+
+    version="$("$java_path" -version 2>&1 | sed -n 's/.*version "\([^"]*\)".*/\1/p' | head -n 1)"
+    case "$version" in
+        1.*) version="${version#1.}" ;;
+    esac
+    version="${version%%.*}"
+
+    case "$version" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    printf '%s\n' "$version"
+}
+
+is_supported_gradle_java() {
+    local major
+    major="$(java_major_version "$1")" || return 1
+    [ "$major" -ge 17 ] && [ "$major" -le 21 ]
+}
+
+GRADLE_JAVA_HOME=""
+GRADLE_JAVA_CANDIDATES=()
+if [ -n "${JAVA_HOME:-}" ]; then
+    GRADLE_JAVA_CANDIDATES+=("$JAVA_HOME")
+fi
+GRADLE_JAVA_CANDIDATES+=(/usr/lib/jvm/* /usr/local/sdkman/candidates/java/* "$HOME"/.sdkman/candidates/java/*)
+
+for candidate in "${GRADLE_JAVA_CANDIDATES[@]}"; do
+    if [ -x "$candidate/bin/java" ] && is_supported_gradle_java "$candidate/bin/java"; then
+        GRADLE_JAVA_HOME="$candidate"
+        break
+    fi
+done
+
+GRADLE_JAVA_SUPPORTED=0
+if [ -n "$GRADLE_JAVA_HOME" ]; then
+    export JAVA_HOME="$GRADLE_JAVA_HOME"
+    export PATH="$JAVA_HOME/bin:$PATH"
+    GRADLE_JAVA_SUPPORTED=1
+fi
+
 FAIL=0
 WARN=0
 
@@ -57,6 +100,11 @@ section "ENVIRONMENT"
 if command -v java >/dev/null 2>&1; then
     JAVA_VERSION="$(java -version 2>&1 | head -n 1)"
     printf 'Java:    %s\n' "$JAVA_VERSION"
+    if [ "$GRADLE_JAVA_SUPPORTED" -eq 1 ]; then
+        printf 'Gradle:  using supported JDK at %s\n' "$GRADLE_JAVA_HOME"
+    else
+        fail "Gradle requires JDK 17 through 21; no supported installation was found"
+    fi
 else
     fail "Java is not installed or not available on PATH"
 fi
@@ -408,6 +456,8 @@ section "KOTLIN COMPILATION"
 
 if [ "${SKIP_GRADLE:-0}" = "1" ]; then
     warn "Kotlin Compilation skipped because SKIP_GRADLE=1"
+elif [ "$GRADLE_JAVA_SUPPORTED" -ne 1 ]; then
+    warn "Kotlin Compilation skipped because no supported Gradle JDK is available"
 elif [ -f "$ROOT/gradlew" ]; then
     if bash "$ROOT/gradlew" \
         :core:model:compileDebugKotlin \
@@ -423,6 +473,8 @@ section "ANDROID LINT"
 
 if [ "${SKIP_GRADLE:-0}" = "1" ]; then
     warn "Android Lint skipped because SKIP_GRADLE=1"
+elif [ "$GRADLE_JAVA_SUPPORTED" -ne 1 ]; then
+    warn "Android Lint skipped because no supported Gradle JDK is available"
 elif [ -f "$ROOT/gradlew" ]; then
     if bash "$ROOT/gradlew" \
         :app:lintDebug \
@@ -477,6 +529,8 @@ section "TESTS"
 
 if [ "${SKIP_GRADLE:-0}" = "1" ]; then
     warn "Tests skipped because SKIP_GRADLE=1"
+elif [ "$GRADLE_JAVA_SUPPORTED" -ne 1 ]; then
+    warn "Tests skipped because no supported Gradle JDK is available"
 elif [ -f "$ROOT/gradlew" ]; then
     if bash "$ROOT/gradlew" \
         :app:testDebugUnitTest \
@@ -491,6 +545,8 @@ section "BUILD VALIDATION"
 
 if [ "${SKIP_GRADLE:-0}" = "1" ]; then
     warn "Build Validation skipped because SKIP_GRADLE=1"
+elif [ "$GRADLE_JAVA_SUPPORTED" -ne 1 ]; then
+    warn "Build Validation skipped because no supported Gradle JDK is available"
 elif [ -f "$ROOT/gradlew" ]; then
     if bash "$ROOT/gradlew" \
         :app:assembleDebug \
