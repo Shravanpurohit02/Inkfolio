@@ -3972,6 +3972,11 @@ documentViewport.setInkTool(InkTool.ERASER)
         projectId: ProjectId? = restoreState?.projectId,
         documentId: DocumentId? = restoreState?.documentId
     ) {
+        CrashLogger.logPerformance(
+            this@MainActivity,
+            "loadPdf",
+            "start"
+        )
         currentScreen = AppScreen.WORKSPACE
         setContentView(workspaceRoot)
         openButton.isEnabled =
@@ -4026,61 +4031,66 @@ documentViewport.setInkTool(InkTool.ERASER)
         clearRenderedBitmaps()
 
         activityScope.launch {
-            CrashLogger.timeBlock(this@MainActivity, "loadPdf", "total PDF load") {
-                var openedHandle:
-                    DocumentHandle? = null
+            var openedHandle:
+                DocumentHandle? = null
 
-                try {
-                    documentHandle?.let {
-                        previousHandle ->
-                        CrashLogger.timeBlock(this@MainActivity, "loadPdf", "close previous document") {
-                            withContext(
-                                Dispatchers.IO
-                            ) {
-                                documentEngine.close(
-                                    previousHandle
-                                )
-                            }
-                        }
+            try {
+                documentHandle?.let {
+                    previousHandle ->
+                    CrashLogger.logPerformance(
+                        this@MainActivity,
+                        "loadPdf",
+                        "closing previous document"
+                    )
+                    withContext(
+                        Dispatchers.IO
+                    ) {
+                        documentEngine.close(
+                            previousHandle
+                        )
                     }
+                }
 
-                    documentHandle =
-                        null
+                documentHandle =
+                    null
 
-                    val result =
-                        CrashLogger.timeBlock(this@MainActivity, "loadPdf", "documentEngine.open + pageCount") {
-                            withContext(
-                                Dispatchers.IO
-                            ) {
-                                val handle =
-                                    documentEngine.open(
-                                        DocumentSource(
-                                            uri =
-                                                uri.toString(),
-                                            displayName =
-                                                resolveDisplayName(
-                                                    uri
-                                                )
+                CrashLogger.logPerformance(
+                    this@MainActivity,
+                    "loadPdf",
+                    "opening PDF + pageCount"
+                )
+                val result =
+                    withContext(
+                        Dispatchers.IO
+                    ) {
+                        val handle =
+                            documentEngine.open(
+                                DocumentSource(
+                                    uri =
+                                        uri.toString(),
+                                    displayName =
+                                        resolveDisplayName(
+                                            uri
                                         )
-                                    )
+                                )
+                            )
 
-                                openedHandle =
-                                    handle
+                        openedHandle =
+                            handle
 
-                                val pageCount =
-                                    documentEngine.pageCount(
-                                        handle
-                                    )
+                        val pageCount =
+                            documentEngine.pageCount(
+                                handle
+                            )
 
-                                require(
-                                    pageCount > 0
-                                ) {
-                                    "The selected PDF contains no pages."
-                                }
-
-                                handle to pageCount
-                            }
+                        require(
+                            pageCount > 0
+                        ) {
+                            "The selected PDF contains no pages."
                         }
+
+                        handle to pageCount
+                    }
 
                     documentHandle =
                         result.first
@@ -4103,15 +4113,18 @@ documentViewport.setInkTool(InkTool.ERASER)
                     statusText.text =
                         "Preparing $pageCount pages…"
 
+                    CrashLogger.logPerformance(
+                        this@MainActivity,
+                        "loadPdf",
+                        "reading page sizes"
+                    )
                     val pageSizes =
-                        CrashLogger.timeBlock(this@MainActivity, "loadPdf", "documentEngine.pageSizes") {
-                            withContext(
-                                Dispatchers.IO
-                            ) {
-                                documentEngine.pageSizes(
-                                    handle
-                                )
-                            }
+                        withContext(
+                            Dispatchers.IO
+                        ) {
+                            documentEngine.pageSizes(
+                                handle
+                            )
                         }
 
                   require(
@@ -4537,6 +4550,12 @@ documentViewport.setInkTool(InkTool.ERASER)
                 )
             }
         }
+
+        CrashLogger.logPerformance(
+            this@MainActivity,
+            "loadPdf",
+            "end"
+        )
     }
 
     private fun scheduleHighResolutionPdfRender() {
