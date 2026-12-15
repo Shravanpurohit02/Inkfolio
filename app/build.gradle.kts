@@ -70,7 +70,7 @@ android {
             if (hasValidSigningProps) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            isMinifyEnabled = true
+            isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
