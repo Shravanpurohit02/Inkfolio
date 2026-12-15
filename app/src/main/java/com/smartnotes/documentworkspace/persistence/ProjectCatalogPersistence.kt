@@ -517,6 +517,62 @@ class ProjectCatalogPersistence(context: Context) {
     }
 
     /**
+     * Removes a document entry from a project's catalog without deleting
+     * the underlying PDF file from device storage.
+     *
+     * Returns false if the catalog is invalid, the project/document does
+     * not exist, or the durable write fails.
+     */
+    @Synchronized
+    fun removeDocument(projectId: String, documentId: String): Boolean {
+        if (projectId.isBlank() || documentId.isBlank()) return false
+
+        val encoded = preferences.getString(CATALOG_KEY, null) ?: return false
+
+        val root = try {
+            JSONObject(encoded)
+        } catch (_: Exception) {
+            return false
+        }
+
+        if (
+            root.optInt(KEY_VERSION, -1) != SCHEMA_VERSION ||
+            root.optJSONArray(KEY_PROJECTS) == null
+        ) {
+            return false
+        }
+
+        val projects = root.optJSONArray(KEY_PROJECTS) ?: return false
+
+        for (index in 0 until projects.length()) {
+            val project = projects.optJSONObject(index) ?: return false
+            if (project.optString(KEY_ID) != projectId) continue
+
+            val documents = project.optJSONArray(KEY_DOCUMENTS) ?: return false
+            var removed = false
+
+            for (docIndex in 0 until documents.length()) {
+                val document = documents.optJSONObject(docIndex)
+                if (document?.optString(KEY_DOCUMENT_ID) == documentId) {
+                    documents.remove(docIndex)
+                    removed = true
+                    break
+                }
+            }
+
+            if (!removed) return false
+
+            project.put(KEY_UPDATED_AT, System.currentTimeMillis())
+
+            return preferences.edit()
+                .putString(CATALOG_KEY, root.toString())
+                .commit()
+        }
+
+        return false
+    }
+
+    /**
      * Returns the raw catalog JSON for diagnostics and future project
      * library UI. Returns null when no catalog exists or its contents
      * cannot be trusted.

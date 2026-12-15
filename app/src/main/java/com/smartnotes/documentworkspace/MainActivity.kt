@@ -2596,6 +2596,21 @@ documentViewport.setInkTool(InkTool.ERASER)
                             setTextColor(screenSecondaryTextColor())
                         }
                     )
+                    addView(
+                        TextView(this@MainActivity).apply {
+                            text = "⋮"
+                            textSize = 22f
+                            gravity = Gravity.CENTER
+                            setTextColor(screenSecondaryTextColor())
+                            contentDescription = "Actions for ${document.displayName}"
+                            isClickable = true
+                            isFocusable = true
+                            setPadding(dp(10), dp(2), dp(4), dp(2))
+                            setOnClickListener {
+                                showDocumentActions(project, document)
+                            }
+                        }
+                    )
                 }
 
                 content.addView(
@@ -2612,6 +2627,112 @@ documentViewport.setInkTool(InkTool.ERASER)
         }
 
         setContentView(root)
+    }
+
+    private fun showDocumentActions(
+        project: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject,
+        document: com.smartnotes.documentworkspace.persistence.ProjectCatalogDocument
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle(document.displayName)
+            .setItems(arrayOf("Rename document", "Remove from project")) { _, which ->
+                when (which) {
+                    0 -> showRenameDocumentDialog(project, document)
+                    1 -> showRemoveDocumentDialog(project, document)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showRenameDocumentDialog(
+        project: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject,
+        document: com.smartnotes.documentworkspace.persistence.ProjectCatalogDocument
+    ) {
+        val nameInput = EditText(this).apply {
+            setText(document.displayName)
+            hint = "Document name"
+            isSingleLine = true
+            setSelection(text.length)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Rename document")
+            .setView(nameInput)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+            .also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                        .setOnClickListener {
+                            val newName = nameInput.text.toString().trim()
+                            if (newName.isBlank()) {
+                                nameInput.error = "Enter a document name"
+                                return@setOnClickListener
+                            }
+
+                            if (
+                                !projectCatalogPersistence.upsertDocument(
+                                    projectId = project.id,
+                                    documentId = document.documentId,
+                                    sourceUri = document.sourceUri,
+                                    displayName = newName
+                                )
+                            ) {
+                                AlertDialog.Builder(this)
+                                    .setTitle("Rename failed")
+                                    .setMessage(
+                                        "The project catalog could not be updated. " +
+                                            "Your existing project data has not been " +
+                                            "intentionally replaced."
+                                    )
+                                    .setPositiveButton("OK", null)
+                                    .show()
+                                return@setOnClickListener
+                            }
+
+                            dialog.dismiss()
+                            showProjectDocuments(project)
+                        }
+                }
+                dialog.show()
+            }
+    }
+
+    private fun showRemoveDocumentDialog(
+        project: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject,
+        document: com.smartnotes.documentworkspace.persistence.ProjectCatalogDocument
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle("Remove from project")
+            .setMessage(
+                "Remove '${document.displayName}' from '${project.name}'? " +
+                    "The PDF file will remain on your device."
+            )
+            .setPositiveButton("Remove") { _, _ ->
+                if (
+                    projectCatalogPersistence.removeDocument(
+                        projectId = project.id,
+                        documentId = document.documentId
+                    )
+                ) {
+                    showProjectDocuments(project)
+                } else {
+                    AlertDialog.Builder(this)
+                        .setTitle("Remove failed")
+                        .setMessage(
+                            "The project catalog could not be updated. " +
+                                "Your existing project data has not been " +
+                                "intentionally replaced."
+                        )
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     /**
