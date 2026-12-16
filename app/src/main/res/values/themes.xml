@@ -284,7 +284,7 @@
     </style>
 
     <!-- Floating Action Button -->
-    <style name="Widget.Inkfolio.FAB" parent="Widget.Material3.FloatingActionButton">
+    <style name="Widget.Inkfolio.FAB">
         <item name="backgroundTint">@color/primary</item>
         <item name="tint">@color/on_primary</item>
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Inkfolio.Pill</item>
