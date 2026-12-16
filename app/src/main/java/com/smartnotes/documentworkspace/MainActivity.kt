@@ -1684,6 +1684,11 @@ documentViewport.setInkTool(InkTool.ERASER)
                 statusText.text =
                     "Connected source passage focused."
             }
+
+            is WorkspaceConnectionEndpoint.WorkspacePoint -> {
+                statusText.text =
+                    "Connected workspace point: (${target.x.toInt()}, ${target.y.toInt()})."
+            }
         }
     }
 
@@ -4037,43 +4042,21 @@ documentViewport.setInkTool(InkTool.ERASER)
                         java.io.FileOutputStream(exportFile)
                     )
                     try {
-                        // Copy the PDF into the archive
-                        val pdfSource =
-                            java.io.FileInputStream(
-                                android.net.Uri.parse(sourceUri).path
-                                    ?: run {
-                                        // Try via content resolver
-                                        contentResolver.openInputStream(
-                                            android.net.Uri.parse(sourceUri)
-                                        )?.use { input ->
-                                            val temp =
-                                                File(
-                                                    exportsDir,
-                                                    "temp_$timestamp.pdf"
-                                                )
-                                            java.io.FileOutputStream(temp).use { out ->
-                                                input.copyTo(out)
-                                            }
-                                            temp
-                                        }
-                                    }
-                            )
-                        if (pdfSource != null) {
-                            pdfSource.use { input ->
-                                val entry =
-                                    java.util.zip.ZipEntry(
-                                        "original.pdf"
-                                    )
-                                zip.putNextEntry(entry)
-                                input.copyTo(zip)
-                                zip.closeEntry()
+                        // Copy the PDF into the archive via content resolver
+                        val pdfUri = android.net.Uri.parse(sourceUri)
+                        contentResolver.openInputStream(pdfUri)?.use { input ->
+                            val entry = java.util.zip.ZipEntry("original.pdf")
+                            zip.putNextEntry(entry)
+                            input.copyTo(zip)
+                            zip.closeEntry()
+                        }
                             }
                         }
 
                         // Write Entities.json sidecar
                         val entitiesJson = buildEntitiesJson(projectId, documentId)
                         val jsonBytes = entitiesJson.toByteArray(
-                            kotlin.charsets.Charsets.UTF_8
+                            java.nio.charset.StandardCharsets.UTF_8
                         )
                         val jsonEntry =
                             java.util.zip.ZipEntry("Entities.json")
@@ -5176,7 +5159,7 @@ documentViewport.setInkTool(InkTool.ERASER)
         }
     }
 
-    private fun doSaveWorkspaceState(
+    private suspend fun doSaveWorkspaceState(
         projectId: ProjectId,
         documentId: DocumentId,
         sourceUri: String,
@@ -5241,71 +5224,12 @@ documentViewport.setInkTool(InkTool.ERASER)
                                     coordinateSpace =
                                         documentStroke.stroke.coordinateSpace
                                 )
-                            },
-                    namedWorkspaceId =
-                        currentWorkspaceId
+                            }
                 )
 
             workspacePersistence.save(state)
         }
     }
-                            val stroke =
-                                documentStroke.stroke
-
-                            PersistedDocumentStroke(
-                                pageIndex =
-                                    documentStroke.pageIndex,
-                                id = stroke.id,
-                                points = stroke.points,
-                                tool = stroke.tool,
-                                width = stroke.width,
-                                opacity = stroke.opacity,
-                                colorArgb =
-                                    stroke.colorArgb,
-                                coordinateSpace =
-                                    stroke.coordinateSpace
-                            )
-                        }
-            )
-
-        val workspaceId = currentWorkspaceId
-            ?: workspacePersistence.activeNamedWorkspaceId(projectId).also {
-                currentWorkspaceId = it
-            }
-        if (LtprojProjectAnnotationRegistry.find(applicationContext, projectId.value) != null) {
-            workspacePersistence.saveImportedNamedWorkspace(state, workspaceId)
-        } else {
-            workspacePersistence.saveNamedWorkspace(state, workspaceId)
-        }
-
-        if (
-            !projectCatalogPersistence.upsertDocument(
-                projectId = projectId.value,
-                documentId = documentId.value,
-                sourceUri = sourceUri,
-                displayName = displayName
-            )
-        ) {
-            android.util.Log.w(
-                "DocumentWorkspace",
-                "PROJECT_CATALOG_UPDATE_FAILED " +
-                    "projectId=${projectId.value} " +
-                    "documentId=${documentId.value}"
-            )
-        }
-
-        android.util.Log.i(
-            "DocumentWorkspace",
-            "WORKSPACE_STATE_SAVED " +
-                "objects=${state.objects.size} " +
-                "connections=${state.connections.size} " +
-                "strokes=${state.strokes.size} " +
-                "documentStrokes=${state.documentStrokes.size} " +
-                "documentId=${documentId.value}"
-        )
-    }
-
-
     private fun showToolPalette(
         anchor: View,
         title: String,
