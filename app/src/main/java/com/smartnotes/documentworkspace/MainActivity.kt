@@ -2243,6 +2243,24 @@ documentViewport.setInkTool(InkTool.ERASER)
         }
     }
 
+    private fun projectBannerColor(projectId: String): Int {
+        val colors = intArrayOf(
+            0xA8E6CF.toInt(), // mint
+            0xFFD93D.toInt(), // yellow
+            0xB8B8FF.toInt(), // periwinkle
+            0xFF8A65.toInt(), // coral
+            0xE6E6FA.toInt(), // lavender
+            0xBCD5BC.toInt(), // sage
+            0xFFDAB9.toInt(), // peach
+            0x87CEEB.toInt()  // sky
+        )
+        var hash = 0
+        for (c in projectId.toCharArray()) {
+            hash = 31 * hash + c.toInt()
+        }
+        return colors[hash.absoluteValue % colors.size]
+    }
+
     private fun makeScreenButton(
         label: String,
         onClick: () -> Unit
@@ -2454,36 +2472,51 @@ documentViewport.setInkTool(InkTool.ERASER)
 
             val continueCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(18), dp(16), dp(18), dp(16))
                 background = roundedSurface(
-                    screenElevatedSurfaceColor(),
+                    screenSurfaceColor(),
                     screenBorderColor(),
-                    18
+                    16
                 )
             }
 
-            continueCard.addView(
-                TextView(this).apply {
-                    text = continueProject.name
-                    textSize = 20f
-                    setTextColor(screenTextColor())
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    maxLines = 2
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                }
-            )
+            // Colored Banner for continue project
+            val banner = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(80)
+                )
+                setBackgroundColor(projectBannerColor(continueProject.id))
+            }
 
-            val pdfCount = continueProject.documents.size
-            val pdfLabel = if (pdfCount == 1) "1 PDF" else "$pdfCount PDFs"
-            val meta = "$pdfLabel · ${formatRelativeEditedTime(continueProject.updatedAt)} · Canvas workspace"
-            continueCard.addView(
-                TextView(this).apply {
-                    text = meta
-                    textSize = 13f
-                    setTextColor(screenSecondaryTextColor())
-                    setPadding(0, dp(6), 0, dp(12))
-                }
-            )
+            val content = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(18), dp(16), dp(18), dp(16))
+                addView(
+                    TextView(this).apply {
+                        text = continueProject.name
+                        textSize = 20f
+                        setTextColor(screenTextColor())
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    }
+                )
+
+                val pdfCount = continueProject.documents.size
+                val pdfLabel = if (pdfCount == 1) "1 PDF" else "$pdfCount PDFs"
+                val meta = "$pdfLabel · ${formatRelativeEditedTime(continueProject.updatedAt)} · Canvas workspace"
+                addView(
+                    TextView(this).apply {
+                        text = meta
+                        textSize = 13f
+                        setTextColor(screenSecondaryTextColor())
+                        setPadding(0, dp(6), 0, dp(12))
+                    }
+                )
+            }
+
+            continueCard.addView(banner)
+            continueCard.addView(content)
 
             val resumeButton = Button(this).apply {
                 text = "Resume"
@@ -2491,7 +2524,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                 textSize = 15f
                 minHeight = dp(48)
                 setPadding(dp(18), dp(10), dp(18), dp(10))
-                setTextColor(if (isDarkUi()) Color.rgb(22, 24, 42) else Color.WHITE)
+                setTextColor(getColor(R.color.screenPrimaryTextColor))
                 typeface = android.graphics.Typeface.create(
                     "sans-serif-medium",
                     android.graphics.Typeface.NORMAL
@@ -2683,11 +2716,10 @@ documentViewport.setInkTool(InkTool.ERASER)
             displayProjects.forEach { project ->
                 val projectCard = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(16), dp(14), dp(16), dp(14))
                     background = roundedSurface(
                         screenSurfaceColor(),
                         screenBorderColor(),
-                        17
+                        16
                     )
                     isClickable = true
                     isFocusable = true
@@ -2695,29 +2727,18 @@ documentViewport.setInkTool(InkTool.ERASER)
                         showProjectDocuments(project)
                     }
 
-                    val topRow = LinearLayout(this@MainActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                    }
-
-                    val folderMark = TextView(this@MainActivity).apply {
-                        text = "P"
-                        textSize = 17f
-                        gravity = Gravity.CENTER
-                        typeface = android.graphics.Typeface.DEFAULT_BOLD
-                        setTextColor(screenAccentColor())
-                        background = roundedSurface(
-                            screenAccentSurfaceColor(),
-                            screenAccentSurfaceColor(),
-                            12
+                    // Colored Banner (deterministic from project ID)
+                    val banner = View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            dp(80)
                         )
-                        minWidth = dp(44)
-                        minHeight = dp(44)
+                        setBackgroundColor(projectBannerColor(project.id))
                     }
 
-                    val details = LinearLayout(this@MainActivity).apply {
+                    val content = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
-                        setPadding(dp(12), 0, dp(8), 0)
+                        setPadding(dp(16), dp(14), dp(16), dp(14))
                         addView(
                             TextView(this@MainActivity).apply {
                                 text = project.name
@@ -2730,33 +2751,24 @@ documentViewport.setInkTool(InkTool.ERASER)
                         )
 
                         val pdfCount = project.documents.size
-                        val pdfLabel = if (pdfCount == 1) "1 PDF" else "$pdfCount PDFs"
-                        val metaText =
-                            if (pdfCount == 0) {
-                                "$pdfLabel · ${formatRelativeEditedTime(project.updatedAt)}"
-                            } else {
-                                "$pdfLabel · ${formatRelativeEditedTime(project.updatedAt)}"
-                            }
+                        val pdfLabel = getString(
+                            if (pdfCount == 1) R.string.projects_document_count_one else R.string.projects_document_count_other,
+                            pdfCount
+                        )
+                        val meta = "$pdfLabel · ${formatRelativeEditedTime(project.updatedAt)} · Canvas workspace"
                         addView(
                             TextView(this@MainActivity).apply {
-                                text = metaText
+                                text = meta
                                 textSize = 13f
                                 setTextColor(screenSecondaryTextColor())
-                                setPadding(0, dp(4), 0, 0)
+                                setPadding(0, dp(6), 0, dp(12))
                             }
                         )
-
-                        if (pdfCount == 0) {
-                            addView(
-                                TextView(this@MainActivity).apply {
-                                    text = "Empty workspace · Tap to add PDFs or take notes"
-                                    textSize = 12f
-                                    setTextColor(screenSecondaryTextColor())
-                                    setPadding(0, dp(6), 0, 0)
-                                }
-                            )
-                        }
                     }
+
+                    addView(banner)
+                    addView(content)
+                }
 
                     topRow.addView(folderMark)
                     topRow.addView(
