@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <navigation xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/nav_workspace"
     app:startDestination="@id/readFragment">
 
@@ -21,5 +22,11 @@
         android:name="com.smartnotes.documentworkspace.ui.SearchFragment"
         android:label="Search"
         tools:layout="@layout/fragment_search" />
+
+    <fragment
+        android:id="@+id/studyFragment"
+        android:name="com.smartnotes.documentworkspace.ui.StudyFragment"
+        android:label="Study"
+        tools:layout="@layout/fragment_study" />
 
 </navigation>

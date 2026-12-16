@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/colorBackground">
+
+    <!-- DocumentViewport for PDF reading -->
+    <com.smartnotes.documentworkspace.reader.DocumentViewport
+        android:id="@+id/documentViewport"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Search Overlay (floating at top) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/searchOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_margin="@dimen/spacing_md"
+        android:layout_gravity="top"
+        android:visibility="gone"
+        app:cardCornerRadius="@dimen/bottom_sheet_corner"
+        app:cardElevation="@dimen/elevation_modal"
+        app:strokeColor="@color/primary"
+        app:strokeWidth="2dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="@dimen/spacing_md">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:src="@drawable/ic_search"
+                    android:contentDescription="@string/search_hint"
+                    android:tint="?attr/colorOnSurfaceVariant" />
+
+                <EditText
+                    android:id="@+id/searchInput"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="@dimen/spacing_md"
+                    android:layout_marginEnd="@dimen/spacing_md"
+                    android:hint="@string/search_hint"
+                    android:background="@null"
+                    android:textSize="16sp"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textColorHint="?attr/colorOnSurfaceVariant"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text" />
+
+                <TextView
+                    android:id="@+id/searchResultsText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/search_no_results"
+                    android:textAppearance="?attr/textAppearanceLabelSmall"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:layout_marginEnd="@dimen/spacing_md" />
+
+                <ImageButton
+                    android:id="@+id/searchPrevButton"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_chevron_up"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/search_previous"
+                    android:enabled="false" />
+
+                <ImageButton
+                    android:id="@+id/searchNextButton"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_chevron_down"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/search_next_short"
+                    android:enabled="false" />
+
+                <ImageButton
+                    android:id="@+id/searchCloseButton"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_close"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/search_close" />
+            </LinearLayout>
+
+            <!-- Search match indicator dots (folded) -->
+            <com.smartnotes.documentworkspace.ui.SearchMatchIndicator
+                android:id="@+id/searchMatchIndicator"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:layout_marginTop="@dimen/spacing_sm"
+                android:visibility="gone" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Tool Switcher Overlay (floating at bottom) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/toolSwitcherOverlay"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_margin="@dimen/spacing_md"
+        android:layout_gravity="bottom|center_horizontal"
+        android:visibility="gone"
+        app:cardCornerRadius="@dimen/pill_corner"
+        app:cardElevation="@dimen/elevation_modal">
+
+        <LinearLayout
+            android:id="@+id/toolSwitcherButtons"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:padding="@dimen/spacing_sm" />
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Compare Mode Indicator -->
+    <TextView
+        android:id="@+id/compareModeIndicator"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="@dimen/spacing_md"
+        android:padding="@dimen/spacing_sm"
+        android:background="@color/primary"
+        android:text="@string/compare_mode_on"
+        android:textColor="@color/onPrimary"
+        android:textAppearance="?attr/textAppearanceLabelSmall"
+        android:visibility="gone" />
+</FrameLayout>

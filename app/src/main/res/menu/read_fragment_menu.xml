@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_open_pdf"
+        android:icon="@drawable/ic_add"
+        android:title="@string/action_open_pdf"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_compare_mode"
+        android:icon="@drawable/ic_compare"
+        android:title="@string/action_compare_mode"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_search"
+        android:icon="@drawable/ic_search"
+        android:title="@string/action_search"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_filter"
+        android:icon="@drawable/ic_filter"
+        android:title="@string/action_filter"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_study_mode"
+        android:icon="@drawable/ic_study"
+        android:title="@string/action_study_mode"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_export_pdf"
+        android:title="@string/action_export_pdf"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_export_word"
+        android:title="@string/action_export_word"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_export_ltproj"
+        android:title="@string/action_export_ltproj"
+        app:showAsAction="never" />
+</menu>

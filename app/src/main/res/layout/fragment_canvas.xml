@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/colorBackground">
+
+    <!-- WorkspaceView for canvas -->
+    <com.smartnotes.documentworkspace.workspace.WorkspaceView
+        android:id="@+id/workspaceView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Connection Overlay (drawn on top) -->
+    <com.smartnotes.documentworkspace.workspace.ConnectionOverlayView
+        android:id="@+id/connectionOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Tool Switcher Overlay (floating at bottom) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/toolSwitcherOverlay"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_margin="@dimen/spacing_md"
+        android:layout_gravity="bottom|center_horizontal"
+        android:visibility="gone"
+        app:cardCornerRadius="@dimen/pill_corner"
+        app:cardElevation="@dimen/elevation_modal"
+        xmlns:app="http://schemas.android.com/apk/res-auto">
+
+        <LinearLayout
+            android:id="@+id/toolSwitcherButtons"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:padding="@dimen/spacing_sm" />
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Zoom Controls (floating at bottom-end) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/zoomControls"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_margin="@dimen/spacing_md"
+        android:layout_gravity="bottom|end"
+        android:visibility="gone"
+        app:cardCornerRadius="@dimen/pill_corner"
+        app:cardElevation="@dimen/elevation_modal"
+        xmlns:app="http://schemas.android.com/apk/res-auto">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:padding="@dimen/spacing_sm">
+
+            <ImageButton
+                android:id="@+id/zoomOutButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:src="@drawable/ic_zoom_out"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/zoom_out" />
+
+            <TextView
+                android:id="@+id/zoomLevelText"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="@dimen/spacing_md"
+                android:text="100%"
+                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:textColor="?attr/colorOnSurface" />
+
+            <ImageButton
+                android:id="@+id/zoomInButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:src="@drawable/ic_zoom_in"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/zoom_in" />
+
+            <ImageButton
+                android:id="@+id/zoomResetButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:src="@drawable/ic_zoom_reset"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/zoom_reset" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Filter Indicator (floating at top-end) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/filterIndicator"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_margin="@dimen/spacing_md"
+        android:layout_gravity="top|end"
+        android:visibility="gone"
+        app:cardCornerRadius="@dimen/pill_corner"
+        app:cardElevation="@dimen/elevation_card"
+        xmlns:app="http://schemas.android.com/apk/res-auto">
+
+        <TextView
+            android:id="@+id/filterIndicatorText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="@dimen/spacing_md"
+            android:text="@string/filter_active"
+            android:textAppearance="?attr/textAppearanceLabelSmall"
+            android:textColor="?attr/colorOnSurface" />
+    </com.google.android.material.card.MaterialCardView>
+</FrameLayout>

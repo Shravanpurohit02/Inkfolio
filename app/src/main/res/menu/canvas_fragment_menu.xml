@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_add_excerpt"
+        android:icon="@drawable/ic_add_excerpt"
+        android:title="@string/action_add_excerpt"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_add_note"
+        android:icon="@drawable/ic_add_note"
+        android:title="@string/action_add_note"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_import_pdf"
+        android:icon="@drawable/ic_add"
+        android:title="@string/action_import_pdf"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_filter"
+        android:icon="@drawable/ic_filter"
+        android:title="@string/action_filter"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_reset_zoom"
+        android:icon="@drawable/ic_zoom_reset"
+        android:title="@string/action_reset_zoom"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_export_pdf"
+        android:title="@string/action_export_pdf"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_export_word"
+        android:title="@string/action_export_word"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_export_ltproj"
+        android:title="@string/action_export_ltproj"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_clear_workspace"
+        android:title="@string/action_clear_workspace"
+        app:showAsAction="never" />
+</menu>

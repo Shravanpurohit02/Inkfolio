@@ -127,8 +127,15 @@ android {
             force("androidx.collection:collection:1.4.2")
             force("androidx.annotation:annotation:1.8.1")
             force("androidx.core:core-ktx:1.8.0")
-            force("androidx.lifecycle:lifecycle-runtime-ktx:2.3.1")
             force("androidx.collection:collection-ktx:1.4.2")
+            // Align lifecycle to 2.7.0 to match fragment-ktx and navigation
+            force("androidx.lifecycle:lifecycle-common:2.7.0")
+            force("androidx.lifecycle:lifecycle-runtime:2.7.0")
+            force("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
+            force("androidx.lifecycle:lifecycle-viewmodel:2.7.0")
+            force("androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0")
+            force("androidx.lifecycle:lifecycle-livedata:2.7.0")
+            force("androidx.lifecycle:lifecycle-livedata-ktx:2.7.0")
         }
     }
 }
@@ -161,7 +168,11 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.6.2")
     implementation("androidx.navigation:navigation-fragment-ktx:2.7.7")
     implementation("androidx.navigation:navigation-ui-ktx:2.7.7")
+    
+    // Lifecycle (aligned to 2.7.0)
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
+    implementation("androidx.lifecycle:lifecycle-livedata-ktx:2.7.0")
     
     // RecyclerView
     implementation("androidx.recyclerview:recyclerview:1.3.2")

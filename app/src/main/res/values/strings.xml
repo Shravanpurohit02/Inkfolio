@@ -44,8 +44,8 @@
     <string name="search_folded_one">%1$d page folded</string>
     <string name="search_folded_other">%1$d pages folded</string>
     <string name="search_no_results">No matches for "%1$s"</string>
-    <string name="search_prev">Prev</string>
-    <string name="search_next">Next</string>
+    <string name="search_prev_short">Prev</string>
+    <string name="search_next_short">Next</string>
 
     <!-- Study Mode -->
     <string name="study_title">Study Mode</string>
@@ -83,6 +83,57 @@
     <string name="rename">Rename</string>
     <string name="close">Close</string>
     <string name="loading">Loading…</string>
+
+    <!-- Search Overlay (additional) -->
+    <string name="search_no_matches">No matches for "%1$s"</string>
+    <string name="search_results_count">%1$d of %2$d</string>
+    <string name="search_failed">Search failed</string>
+    <string name="search_close">Close search</string>
+    <string name="search_previous">Previous match</string>
+    <string name="search_next">Next match</string>
+    <string name="search_result_page">Page %1$d</string>
+    <string name="search_empty_title">No results</string>
+    <string name="search_empty_subtitle">Try a different search term</string>
+
+    <!-- Compare Mode -->
+    <string name="compare_mode_on">Compare mode ON</string>
+    <string name="compare_mode_off">Compare mode OFF</string>
+
+    <!-- Zoom -->
+    <string name="zoom_in">Zoom in</string>
+    <string name="zoom_out">Zoom out</string>
+    <string name="zoom_reset">Reset zoom</string>
+
+    <!-- Filter -->
+    <string name="filter_active">Filter active</string>
+    <string name="filter_active_tags">%1$d tags filtered</string>
+
+    <!-- Study Mode (additional) -->
+    <string name="study_mode_title">Study Mode</string>
+    <string name="study_empty_title">No excerpts to study</string>
+    <string name="study_empty_subtitle">Add excerpts from PDF text first</string>
+    <string name="study_tap_to_reveal">Tap to reveal source</string>
+    <string name="study_source_page">Source: Page %1$d</string>
+    <string name="study_jump_to_source">Jump to Source</string>
+    <string name="study_prev">‹ Previous</string>
+    <string name="study_flip">Flip</string>
+    <string name="study_next">Next ›</string>
+    <string name="back_to_workspace">‹ Back to workspace</string>
+
+    <!-- Menu Actions -->
+    <string name="action_open_pdf">Open PDF</string>
+    <string name="action_compare_mode">Compare mode</string>
+    <string name="action_search">Search</string>
+    <string name="action_filter">Filter</string>
+    <string name="action_study_mode">Study mode</string>
+    <string name="action_add_excerpt">Add excerpt</string>
+    <string name="action_add_note">Add note</string>
+    <string name="action_import_pdf">Import PDF</string>
+    <string name="action_export_pdf">Export annotated PDF</string>
+    <string name="action_export_word">Export Word document</string>
+    <string name="action_export_ltproj">Export .ltproj project</string>
+    <string name="action_reset_zoom">Reset zoom</string>
+    <string name="action_clear_workspace">Clear workspace</string>
 
     <!-- Accessibility -->
     <string name="a11y_open_project">Open project %1$s</string>
