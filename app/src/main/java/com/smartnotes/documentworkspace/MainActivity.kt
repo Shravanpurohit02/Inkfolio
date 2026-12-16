@@ -4050,8 +4050,6 @@ documentViewport.setInkTool(InkTool.ERASER)
                             input.copyTo(zip)
                             zip.closeEntry()
                         }
-                            }
-                        }
 
                         // Write Entities.json sidecar
                         val entitiesJson = buildEntitiesJson(projectId, documentId)
