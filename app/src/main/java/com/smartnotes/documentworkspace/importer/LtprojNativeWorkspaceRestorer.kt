@@ -2,13 +2,22 @@ package com.smartnotes.documentworkspace.importer
 
 import android.util.Base64
 import com.smartnotes.core.model.AnnotationSpace
+import com.smartnotes.core.model.ConnectionId
+import com.smartnotes.core.model.ConnectionType
 import com.smartnotes.core.model.DocumentId
 import com.smartnotes.core.model.InkTool
 import com.smartnotes.core.model.ProjectId
+import com.smartnotes.core.model.SourceAnchor
 import com.smartnotes.core.model.StrokeId
 import com.smartnotes.core.model.StrokePoint
+import com.smartnotes.core.model.TextRange
+import com.smartnotes.core.model.TextRect
+import com.smartnotes.core.model.WorkspaceConnectionEndpoint
+import com.smartnotes.core.model.WorkspaceObjectId
+import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceConnection
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceState
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceStroke
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -162,6 +171,8 @@ internal object LtprojNativeWorkspaceRestorer {
             throw IOException("No workspace-coordinate LiquidText strokes were available to restore.")
         }
 
+        val connections = readWorkspaceConnections(root, projectId)
+
         val state = PersistedWorkspaceState(
             projectId = projectId,
             documentId = documentId,
@@ -171,7 +182,7 @@ internal object LtprojNativeWorkspaceRestorer {
             cameraY = 0.0,
             zoom = 0.5,
             objects = emptyList(),
-            connections = emptyList(),
+            connections = connections,
             strokes = strokes,
             documentStrokes = emptyList()
         )
@@ -181,6 +192,149 @@ internal object LtprojNativeWorkspaceRestorer {
             pageWidth = dimensions.first,
             pageHeight = dimensions.second,
             warning = "Brush width, pressure and point timing use the documented native-pen fallback; original archive data remains preserved."
+        )
+    }
+
+    /**
+     * Reads workspace connections (links) from the LiquidText sidecar JSON.
+     *
+     * Looks for a "connections", "links", or "relationships" array at the root.
+     * Each entry is expected to have "from" and "to" objects with "type" and
+     * endpoint-specific fields. Supported types:
+     *   - "WORKSPACE_POINT": { "x": Float, "y": Float }
+     *   - "WORKSPACE_OBJECT": { "objectId": String }
+     *   - "DOCUMENT_SOURCE": { "documentId": String, "anchor": {...} }
+     */
+    private fun readWorkspaceConnections(
+        root: JSONObject,
+        projectId: ProjectId
+    ): List<PersistedWorkspaceConnection> {
+        val connectionsArray =
+            root.optJSONArray("connections")
+                ?: root.optJSONArray("links")
+                ?: root.optJSONArray("relationships")
+                ?: return emptyList()
+
+        val connections = ArrayList<PersistedWorkspaceConnection>()
+
+        for (index in 0 until connectionsArray.length()) {
+            val connJson =
+                connectionsArray.optJSONObject(index) ?: continue
+
+            val typeName =
+                connJson.optString("type", "RELATED")
+            val connectionType =
+                when (typeName) {
+                    "RELATED" -> ConnectionType.RELATED
+                    "SUPPORTS" -> ConnectionType.SUPPORTS
+                    "CONTRADICTS" -> ConnectionType.CONTRADICTS
+                    "DERIVED" -> ConnectionType.DERIVED
+                    else -> ConnectionType.RELATED
+                }
+
+            val from =
+                readLtprojEndpoint(
+                    connJson.optJSONObject("from"),
+                    projectId
+                ) ?: continue
+            val to =
+                readLtprojEndpoint(
+                    connJson.optJSONObject("to"),
+                    projectId
+                ) ?: continue
+
+            if (from == to) continue
+
+            connections +=
+                PersistedWorkspaceConnection(
+                    id = ConnectionId.new(),
+                    projectId = projectId,
+                    from = from,
+                    to = to,
+                    type = connectionType
+                )
+        }
+
+        return connections
+    }
+
+    private fun readLtprojEndpoint(
+        endpointJson: JSONObject?,
+        projectId: ProjectId
+    ): WorkspaceConnectionEndpoint? {
+        if (endpointJson == null) return null
+
+        val type = endpointJson.optString("type", "")
+
+        return when (type) {
+            "WORKSPACE_POINT" -> {
+                val x = endpointJson.optDouble("x", 0.0).toFloat()
+                val y = endpointJson.optDouble("y", 0.0).toFloat()
+                WorkspaceConnectionEndpoint.WorkspacePoint(x = x, y = y)
+            }
+
+            "WORKSPACE_OBJECT" -> {
+                val objectId =
+                    endpointJson.optString("objectId", "")
+                        .takeIf { it.isNotBlank() } ?: return null
+                WorkspaceConnectionEndpoint.WorkspaceObject(
+                    objectId = WorkspaceObjectId(objectId)
+                )
+            }
+
+            "DOCUMENT_SOURCE" -> {
+                val documentId =
+                    endpointJson.optString("documentId", "")
+                        .takeIf { it.isNotBlank() } ?: return null
+                val anchorJson =
+                    endpointJson.optJSONObject("anchor") ?: return null
+                val sourceAnchor =
+                    decodeSourceAnchor(anchorJson, DocumentId(documentId))
+                WorkspaceConnectionEndpoint.DocumentSource(
+                    documentId = DocumentId(documentId),
+                    sourceAnchor = sourceAnchor
+                )
+            }
+
+            else -> null
+        }
+    }
+
+    private fun decodeSourceAnchor(
+        anchorJson: JSONObject,
+        documentId: DocumentId
+    ): SourceAnchor {
+        // Best-effort decode of a LiquidText source anchor.
+        // Falls back to a minimal anchor if fields are missing.
+        val text = anchorJson.optString("text", "").takeIf { it.isNotEmpty() } ?: "[anchor]"
+        val startChar = anchorJson.optInt("startCharacter", 0)
+        val endChar =
+            anchorJson.optInt("endCharacter", startChar + text.length)
+        val rectLeft = anchorJson.optDouble("rectLeft", 0.0)
+        val rectTop = anchorJson.optDouble("rectTop", 0.0)
+        val rectRight =
+            anchorJson.optDouble("rectRight", rectLeft + 100.0)
+        val rectBottom =
+            anchorJson.optDouble("rectBottom", rectTop + 20.0)
+
+        return SourceAnchor(
+            documentId = documentId,
+            pageIndex = anchorJson.optInt("pageIndex", 0).coerceAtLeast(0),
+            range =
+                TextRange(
+                    startCharacter = startChar,
+                    endCharacter = endChar.coerceAtLeast(startChar)
+                ),
+            selectedText = text,
+            rectangles =
+                listOf(
+                    TextRect(
+                        left = rectLeft,
+                        top = rectTop,
+                        right = rectRight,
+                        bottom = rectBottom
+                    )
+                )
         )
     }
 

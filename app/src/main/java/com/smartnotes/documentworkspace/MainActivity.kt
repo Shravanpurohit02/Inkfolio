@@ -138,6 +138,9 @@ class MainActivity : Activity() {
 
     private var highResolutionRenderJob: Job? = null
 
+    /** Debounce job for saveWorkspaceState to avoid blocking the UI on every change. */
+    private var workspaceSaveJob: Job? = null
+
     private var loadedPageCount: Int = 0
 
     private var linkMode = false
@@ -950,6 +953,20 @@ documentViewport.setInkTool(InkTool.ERASER)
                                 point.y
                             )
                         }
+
+                        is WorkspaceConnectionEndpoint.WorkspacePoint -> {
+                            // Workspace points are in workspace coordinates.
+                            // Convert to overlay view coordinates.
+                            val workspaceX = endpoint.x
+                            val workspaceY = endpoint.y
+                            val point = PointF(workspaceX, workspaceY)
+                            pointInView(
+                                workspaceView,
+                                connectionOverlay,
+                                point.x,
+                                point.y
+                            )
+                        }
                     }
                 }
 
@@ -985,6 +1002,12 @@ documentViewport.setInkTool(InkTool.ERASER)
                                 hit.second
                         )
                     }
+
+                    // Fallback: allow linking to any empty workspace point.
+                    return WorkspaceConnectionEndpoint.WorkspacePoint(
+                        x = workspacePoint.x,
+                        y = workspacePoint.y
+                    )
 
                     val documentPoint =
                         pointInView(
@@ -3966,6 +3989,260 @@ documentViewport.setInkTool(InkTool.ERASER)
         }
     }
 
+    /**
+     * Exports the currently open project as a LiquidText-compatible .ltproj archive.
+     * The archive contains the PDF document plus an Entities.json sidecar with
+     * workspace ink strokes, connections (links), and workspace page metadata.
+     */
+    private fun exportProjectAsLtproj() {
+        val projectId = currentProjectId ?: run {
+            statusText.text = "No project is open."
+            return
+        }
+        val documentId = currentDocumentId ?: run {
+            statusText.text = "No document is open."
+            return
+        }
+        val sourceUri = currentSourceUri ?: run {
+            statusText.text = "No source URI."
+            return
+        }
+        val displayName = currentDisplayName ?: run {
+            statusText.text = "No display name."
+            return
+        }
+
+        openButton.isEnabled = false
+        progressBar.visibility = ProgressBar.VISIBLE
+        statusText.text = "Exporting project as .ltproj…"
+
+        activityScope.launch {
+            try {
+                val exportFile = withContext(Dispatchers.IO) {
+                    val exportsDir =
+                        File(
+                            getExternalFilesDir(null) ?: filesDir,
+                            "exports"
+                        ).apply { mkdirs() }
+
+                    val timestamp =
+                        java.text.SimpleDateFormat(
+                            "yyyyMMdd_HHmmss",
+                            java.util.Locale.getDefault()
+                        ).format(java.util.Date())
+                    val safeName = displayName.replace("[^a-zA-Z0-9]".toRegex(), "_")
+                    val exportFile = File(exportsDir, "$safeName-$timestamp.ltproj")
+
+                    val zip = java.util.zip.ZipOutputStream(
+                        java.io.FileOutputStream(exportFile)
+                    )
+                    try {
+                        // Copy the PDF into the archive
+                        val pdfSource =
+                            java.io.FileInputStream(
+                                android.net.Uri.parse(sourceUri).path
+                                    ?: run {
+                                        // Try via content resolver
+                                        contentResolver.openInputStream(
+                                            android.net.Uri.parse(sourceUri)
+                                        )?.use { input ->
+                                            val temp =
+                                                File(
+                                                    exportsDir,
+                                                    "temp_$timestamp.pdf"
+                                                )
+                                            java.io.FileOutputStream(temp).use { out ->
+                                                input.copyTo(out)
+                                            }
+                                            temp
+                                        }
+                                    }
+                            )
+                        if (pdfSource != null) {
+                            pdfSource.use { input ->
+                                val entry =
+                                    java.util.zip.ZipEntry(
+                                        "original.pdf"
+                                    )
+                                zip.putNextEntry(entry)
+                                input.copyTo(zip)
+                                zip.closeEntry()
+                            }
+                        }
+
+                        // Write Entities.json sidecar
+                        val entitiesJson = buildEntitiesJson(projectId, documentId)
+                        val jsonBytes = entitiesJson.toByteArray(
+                            kotlin.charsets.Charsets.UTF_8
+                        )
+                        val jsonEntry =
+                            java.util.zip.ZipEntry("Entities.json")
+                        zip.putNextEntry(jsonEntry)
+                        zip.write(jsonBytes)
+                        zip.closeEntry()
+                    } finally {
+                        zip.close()
+                    }
+
+                    exportFile
+                }
+
+                withContext(Dispatchers.Main.immediate) {
+                    // Share the exported file
+                    val contentUri =
+                        androidx.core.content.FileProvider.getUriForFile(
+                            this@MainActivity,
+                            "${packageName}.files",
+                            exportFile
+                        )
+                    val intent =
+                        android.content.Intent(
+                            android.content.Intent.ACTION_SEND
+                        ).apply {
+                            setType("application/octet-stream")
+                            putExtra(
+                                android.content.Intent.EXTRA_STREAM,
+                                contentUri
+                            )
+                            addFlags(
+                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            )
+                        }
+                    statusText.text = "Export complete."
+                    startActivity(
+                        android.content.Intent.createChooser(
+                            intent,
+                            "Share .ltproj project"
+                        )
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.e(
+                    "DocumentWorkspace",
+                    "LTProj_EXPORT_FAILED",
+                    error
+                )
+                withContext(Dispatchers.Main.immediate) {
+                    statusText.text = "Export failed: ${error.message}"
+                }
+            } finally {
+                withContext(Dispatchers.Main.immediate) {
+                    progressBar.visibility = ProgressBar.GONE
+                    openButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    /**
+     * Builds the Entities.json sidecar for ltproj export.
+     */
+    private fun buildEntitiesJson(
+        projectId: ProjectId,
+        documentId: DocumentId
+    ): String {
+        val root = org.json.JSONObject()
+
+        root.put("format", "LiquidText .ltproj annotation sidecar (Inkfolio export)")
+        root.put("formatVersion", 3)
+        root.put("projectId", projectId.value)
+        root.put("documentId", documentId.value)
+
+        // Workspace pages
+        val workspacePages = org.json.JSONArray()
+        val camera = workspaceView.exportCameraState()
+        val pageEntry = org.json.JSONObject()
+        pageEntry.put("Id", "workspace-page-1")
+        pageEntry.put("PageConfiguration", "") // Base64-encoded protobuf would go here
+        workspacePages.put(pageEntry)
+        root.put("WorkspacePages", workspacePages)
+
+        // sourceEntities
+        val sourceEntities = org.json.JSONObject()
+        sourceEntities.put("WorkspacePages", workspacePages)
+        root.put("sourceEntities", sourceEntities)
+
+        // inkStrokes - workspace strokes
+        val inkStrokes = org.json.JSONArray()
+        workspaceView.getStrokes().forEach { stroke ->
+            val strokeJson = org.json.JSONObject()
+            strokeJson.put("coordinateSpace", "WORKSPACE_COORDINATES")
+            strokeJson.put("attachedToId", "workspace-page-1")
+            strokeJson.put("sourceColorPacked", stroke.colorArgb)
+            val pointsJson = org.json.JSONArray()
+            stroke.points.forEach { point ->
+                val pointJson = org.json.JSONObject()
+                pointJson.put("x", point.x)
+                pointJson.put("y", point.y)
+                pointsJson.put(pointJson)
+            }
+            strokeJson.put("points", pointsJson)
+            inkStrokes.put(strokeJson)
+        }
+        root.put("inkStrokes", inkStrokes)
+
+        // connections (links)
+        val connectionsJson = org.json.JSONArray()
+        workspaceConnections.forEach { connection ->
+            val connJson = org.json.JSONObject()
+            connJson.put("type", connection.type.name)
+            connJson.put("from", buildLtprojEndpointJson(connection.from))
+            connJson.put("to", buildLtprojEndpointJson(connection.to))
+            connectionsJson.put(connJson)
+        }
+        root.put("connections", connectionsJson)
+
+        return root.toString(2)
+    }
+
+    /**
+     * Builds a single ltproj endpoint JSON object.
+     */
+    private fun buildLtprojEndpointJson(
+        endpoint: WorkspaceConnectionEndpoint
+    ): org.json.JSONObject {
+        val json = org.json.JSONObject()
+        return when (endpoint) {
+            is WorkspaceConnectionEndpoint.WorkspacePoint -> {
+                json.put("type", "WORKSPACE_POINT")
+                json.put("x", endpoint.x)
+                json.put("y", endpoint.y)
+                json
+            }
+
+            is WorkspaceConnectionEndpoint.WorkspaceObject -> {
+                json.put("type", "WORKSPACE_OBJECT")
+                json.put("objectId", endpoint.objectId.value)
+                json
+            }
+
+            is WorkspaceConnectionEndpoint.WorkspaceInk -> {
+                json.put("type", "WORKSPACE_INK")
+                json.put("strokeId", endpoint.strokeId.value)
+                json.put("pointIndex", endpoint.pointIndex)
+                json
+            }
+
+            is WorkspaceConnectionEndpoint.DocumentSource -> {
+                json.put("type", "DOCUMENT_SOURCE")
+                json.put("documentId", endpoint.documentId.value)
+                val anchorJson = org.json.JSONObject()
+                anchorJson.put("pageIndex", 0)
+                anchorJson.put("text", "")
+                anchorJson.put("startCharacter", 0)
+                anchorJson.put("endCharacter", 0)
+                anchorJson.put("rectLeft", 0.0)
+                anchorJson.put("rectTop", 0.0)
+                anchorJson.put("rectRight", 100.0)
+                anchorJson.put("rectBottom", 20.0)
+                json.put("anchor", anchorJson)
+                json
+            }
+        }
+    }
+
     private fun loadPdf(
         uri: Uri,
         restoreState: PersistedWorkspaceState? = null,
@@ -4884,53 +5161,94 @@ documentViewport.setInkTool(InkTool.ERASER)
         val displayName =
             currentDisplayName ?: return
 
-        val camera =
-            workspaceView.exportCameraState()
+        // Debounce: cancel any pending save and schedule a new one after 500ms.
+        // This prevents repeated disk writes during rapid workspace changes
+        // (e.g., dragging strokes, panning, zooming) which caused the slow refresh.
+        workspaceSaveJob?.cancel()
+        workspaceSaveJob = activityScope.launch {
+            delay(500L)
+            doSaveWorkspaceState(
+                projectId = projectId,
+                documentId = documentId,
+                sourceUri = sourceUri,
+                displayName = displayName
+            )
+        }
+    }
 
-        val state =
-            PersistedWorkspaceState(
-                projectId =
-                    projectId,
-                documentId =
-                    documentId,
-                sourceUri =
-                    sourceUri,
-                displayName =
-                    displayName,
-                cameraX =
-                    camera.first,
-                cameraY =
-                    camera.second,
-                zoom =
-                    camera.third,
-                objects =
-                    workspaceView.exportPersistenceState(),
-                connections =
-                    workspaceConnections.map { connection ->
-                        PersistedWorkspaceConnection(
-                            id = connection.id,
-                            projectId = connection.projectId,
-                            from = connection.from,
-                            to = connection.to,
-                            type = connection.type
-                        )
-                    },
-                strokes =
-                    workspaceView.getStrokes().map { stroke ->
-                        PersistedWorkspaceStroke(
-                            id = stroke.id,
-                            points = stroke.points,
-                            tool = stroke.tool,
-                            width = stroke.width,
-                            opacity = stroke.opacity,
-                            colorArgb = stroke.colorArgb,
-                            coordinateSpace =
-                                stroke.coordinateSpace
-                        )
-                    },
-                documentStrokes =
-                    documentViewport.getDocumentStrokes()
-                        .map { documentStroke ->
+    private fun doSaveWorkspaceState(
+        projectId: ProjectId,
+        documentId: DocumentId,
+        sourceUri: String,
+        displayName: String
+    ) {
+        withContext(Dispatchers.IO) {
+            val camera =
+                workspaceView.exportCameraState()
+
+            val state =
+                PersistedWorkspaceState(
+                    projectId =
+                        projectId,
+                    documentId =
+                        documentId,
+                    sourceUri =
+                        sourceUri,
+                    displayName =
+                        displayName,
+                    cameraX =
+                        camera.first,
+                    cameraY =
+                        camera.second,
+                    zoom =
+                        camera.third,
+                    objects =
+                        workspaceView.exportPersistenceState(),
+                    connections =
+                        workspaceConnections.map { connection ->
+                            PersistedWorkspaceConnection(
+                                id = connection.id,
+                                projectId = connection.projectId,
+                                from = connection.from,
+                                to = connection.to,
+                                type = connection.type
+                            )
+                        },
+                    strokes =
+                        workspaceView.getStrokes().map { stroke ->
+                            PersistedWorkspaceStroke(
+                                id = stroke.id,
+                                points = stroke.points,
+                                tool = stroke.tool,
+                                width = stroke.width,
+                                opacity = stroke.opacity,
+                                colorArgb = stroke.colorArgb,
+                                coordinateSpace =
+                                    stroke.coordinateSpace
+                            )
+                        },
+                    documentStrokes =
+                        documentViewport.getDocumentStrokes()
+                            .map { documentStroke ->
+                                PersistedDocumentStroke(
+                                    pageIndex = documentStroke.pageIndex,
+                                    id = documentStroke.stroke.id,
+                                    points = documentStroke.stroke.points,
+                                    tool = documentStroke.stroke.tool,
+                                    width = documentStroke.stroke.width,
+                                    opacity = documentStroke.stroke.opacity,
+                                    colorArgb = documentStroke.stroke.colorArgb,
+                                    coordinateSpace =
+                                        documentStroke.stroke.coordinateSpace
+                                )
+                            },
+                    namedWorkspaceId =
+                        currentWorkspaceId
+                )
+
+            workspacePersistence.save(state)
+        }
+    }
                             val stroke =
                                 documentStroke.stroke
 

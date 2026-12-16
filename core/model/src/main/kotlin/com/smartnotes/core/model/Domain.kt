@@ -229,6 +229,15 @@ sealed interface WorkspaceConnectionEndpoint {
             require(pointIndex >= -1)
         }
     }
+
+    data class WorkspacePoint(
+        val x: Float,
+        val y: Float
+    ) : WorkspaceConnectionEndpoint {
+        init {
+            require(x.isFinite() && y.isFinite())
+        }
+    }
 }
 
 data class WorkspaceConnection(

@@ -166,6 +166,14 @@ class WorkspacePersistence(context: Context) {
             "connectionFromPointIndex"
         private const val KEY_CONNECTION_TO_POINT_INDEX =
             "connectionToPointIndex"
+        private const val KEY_CONNECTION_FROM_POINT_X =
+            "connectionFromPointX"
+        private const val KEY_CONNECTION_FROM_POINT_Y =
+            "connectionFromPointY"
+        private const val KEY_CONNECTION_TO_POINT_X =
+            "connectionToPointX"
+        private const val KEY_CONNECTION_TO_POINT_Y =
+            "connectionToPointY"
 
         private const val KEY_STROKES = "strokes"
         private const val KEY_DOCUMENT_STROKES = "documentStrokes"
@@ -332,6 +340,30 @@ class WorkspacePersistence(context: Context) {
                             else
                                 KEY_CONNECTION_TO_POINT_INDEX,
                             endpoint.pointIndex
+                        )
+                    }
+
+                    is WorkspaceConnectionEndpoint.WorkspacePoint -> {
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_TYPE
+                            else
+                                KEY_CONNECTION_TO_TYPE,
+                            "WORKSPACE_POINT"
+                        )
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_POINT_X
+                            else
+                                KEY_CONNECTION_TO_POINT_X,
+                            endpoint.x
+                        )
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_POINT_Y
+                            else
+                                KEY_CONNECTION_TO_POINT_Y,
+                            endpoint.y
                         )
                     }
                 }
@@ -1066,6 +1098,27 @@ class WorkspacePersistence(context: Context) {
                                             KEY_CONNECTION_TO_POINT_INDEX,
                                         -1
                                     )
+                            )
+                        }
+
+                        "WORKSPACE_POINT" -> {
+                            WorkspaceConnectionEndpoint.WorkspacePoint(
+                                x =
+                                    connectionJson.optDouble(
+                                        if (prefix == "from")
+                                            KEY_CONNECTION_FROM_POINT_X
+                                        else
+                                            KEY_CONNECTION_TO_POINT_X,
+                                        0.0
+                                    ).toFloat(),
+                                y =
+                                    connectionJson.optDouble(
+                                        if (prefix == "from")
+                                            KEY_CONNECTION_FROM_POINT_Y
+                                        else
+                                            KEY_CONNECTION_TO_POINT_Y,
+                                        0.0
+                                    ).toFloat()
                             )
                         }
 

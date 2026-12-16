@@ -2,6 +2,7 @@ package com.smartnotes.documentworkspace
 
 import android.content.Context
 import android.os.Build
+import android.os.Environment
 import java.io.File
 import java.io.FileWriter
 import java.io.PrintWriter
@@ -14,12 +15,11 @@ private val DATE_FORMAT =
 
 /**
  * Installs a default uncaught exception handler that writes crash reports
- * to a file in the app's internal storage (no permissions required).
+ * to the app's external files directory (accessible via file manager,
+ * no root or adb required).
  *
- * Reports are saved to: filesDir/crash_reports/crash_<timestamp>.txt
- *
- * After a crash, the user can find these files using a file manager or
- * by implementing an export/send feature later.
+ * Reports are saved to: Android/data/<package>/files/crash_reports/
+ * Performance log:    Android/data/<package>/files/performance_log.txt
  */
 object CrashLogger {
 
@@ -30,7 +30,13 @@ object CrashLogger {
      * crashes during app startup.
      */
     fun install(context: Context) {
-        val crashDir = File(context.filesDir, CRASH_DIR_NAME)
+        val externalFilesDir = context.getExternalFilesDir(null)
+        val crashDir =
+            if (externalFilesDir != null) {
+                File(externalFilesDir, CRASH_DIR_NAME)
+            } else {
+                File(context.filesDir, CRASH_DIR_NAME)
+            }
         crashDir.mkdirs()
 
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -95,11 +101,23 @@ object CrashLogger {
     }
 
     /**
-     * Appends a performance timing entry to filesDir/performance_log.txt.
+     * Returns the log file path for the performance log.
+     */
+    fun performanceLogFile(context: Context): File {
+        val externalFilesDir = context.getExternalFilesDir(null)
+        return if (externalFilesDir != null) {
+            File(externalFilesDir, "performance_log.txt")
+        } else {
+            File(context.filesDir, "performance_log.txt")
+        }
+    }
+
+    /**
+     * Appends a performance timing entry to the performance log.
      * Use this to trace slow operations such as workspace/PDF loading.
      */
     fun logPerformance(context: Context, tag: String, message: String) {
-        val logFile = File(context.filesDir, "performance_log.txt")
+        val logFile = performanceLogFile(context)
         val line = "${DATE_FORMAT.format(Date())}  [$tag]  $message"
         try {
             FileWriter(logFile, true).use { fw ->
