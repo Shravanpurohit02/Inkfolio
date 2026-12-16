@@ -4468,68 +4468,90 @@ documentViewport.setInkTool(InkTool.ERASER)
                   )
 
                   // Extract text after the first page has become visible.
-                  // Text updates do not replace pages or recycle bitmaps.
+                  // Process pages in small batches with delays so that text
+                  // recognition does not monopolize the CPU and make the app
+                  // feel sluggish on large PDFs.
                   documentTextJob = activityScope.launch(Dispatchers.IO) {
                       try {
-                          for (pageIndex in 0 until pageCount) {
+                          val batchSize = 5
+                          val delayMs = 200L
+
+                          for (batchStart in 0 until pageCount step batchSize) {
                               if (!isActive || documentHandle != handle) {
                                   break
+                              }
+
+                              val batchEnd =
+                                  minOf(batchStart + batchSize, pageCount)
+
+                              for (pageIndex in batchStart until batchEnd) {
+                                  if (!isActive || documentHandle != handle) {
+                                      break
+                                  }
+
+                                  val extractedText =
+                                      documentEngine.extractText(
+                                          handle, pageIndex
+                                      )
+
+                                  if (!isActive || documentHandle != handle) {
+                                      break
+                                  }
+
+                                  withContext(Dispatchers.Main.immediate) {
+                                      if (
+                                          documentHandle == handle &&
+                                              pageIndex in pageTexts.indices
+                                      ) {
+                                          pageTexts[pageIndex] =
+                                              extractedText
+
+                                          documentViewport.setPageText(
+                                              pageIndex = pageIndex,
+                                              pageText = extractedText
+                                          )
+
+                                          android.util.Log.i(
+                                              "DocumentWorkspace",
+                                              "PAGE_TEXT_READY page=$pageIndex " +
+                                                  "textLength=" +
+                                                  extractedText.text.length +
+                                                  " characters=" +
+                                                  extractedText.characters.size
+                                          )
+                                      }
+                                  }
+
+                                  // Yield to the UI thread between batches so the
+                                  // app stays responsive during text extraction.
+                                  delay(delayMs)
+
+                                  withContext(Dispatchers.Main.immediate) {
+                                      if (documentHandle == handle) {
+                                          statusText.text =
+                                              "Reading text: page " +
+                                              "$batchEnd of $pageCount\u2026"
+                                      }
+                                  }
                               }
 
                               withContext(Dispatchers.Main.immediate) {
                                   if (documentHandle == handle) {
+                                      val totalCharacters =
+                                          pageTexts.sumOf { it.text.length }
+
                                       statusText.text =
-                                          "Reading text: page " +
-                                          "${pageIndex + 1} of $pageCount…"
-                                  }
-                              }
-
-                              val extractedText =
-                                  documentEngine.extractText(handle, pageIndex)
-
-                              if (!isActive || documentHandle != handle) {
-                                  break
-                              }
-
-                              withContext(Dispatchers.Main.immediate) {
-                                  if (
-                                      documentHandle == handle &&
-                                      pageIndex in pageTexts.indices
-                                  ) {
-                                      pageTexts[pageIndex] = extractedText
-
-                                      documentViewport.setPageText(
-                                          pageIndex = pageIndex,
-                                          pageText = extractedText
-                                      )
+                                          "Page 1 of $pageCount \u2022 " +
+                                          "$totalCharacters text chars"
 
                                       android.util.Log.i(
                                           "DocumentWorkspace",
-                                          "PAGE_TEXT_READY page=$pageIndex " +
-                                          "textLength=${extractedText.text.length} " +
-                                          "characters=${extractedText.characters.size}"
+                                          "PDF_TEXT_EXTRACTION_COMPLETE " +
+                                              "pages=$pageCount " +
+                                              "characters=$totalCharacters"
                                       )
                                   }
                               }
-                          }
-
-                          withContext(Dispatchers.Main.immediate) {
-                              if (documentHandle == handle) {
-                                  val totalCharacters =
-                                      pageTexts.sumOf { it.text.length }
-
-                                  statusText.text =
-                                      "Text extraction complete • " +
-                                      "$totalCharacters text chars"
-
-                                  android.util.Log.i(
-                                      "DocumentWorkspace",
-                                      "PDF_TEXT_EXTRACTION_COMPLETE " +
-                                      "pages=$pageCount " +
-                                      "characters=$totalCharacters"
-                                  )
-                              }
-                          }
                       } catch (cancelled: CancellationException) {
                           android.util.Log.i(
                               "DocumentWorkspace",
@@ -4547,7 +4569,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                               if (documentHandle == handle) {
                                   statusText.text =
                                       "PDF opened; text extraction failed. " +
-                                      "Check the log."
+                                          "Check the log."
                               }
                           }
                       }

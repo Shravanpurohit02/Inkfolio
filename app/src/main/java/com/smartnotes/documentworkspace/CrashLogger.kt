@@ -15,14 +15,15 @@ private val DATE_FORMAT =
 
 /**
  * Installs a default uncaught exception handler that writes crash reports
- * to the app's external files directory (accessible via file manager,
- * no root or adb required).
+ * to the Downloads directory so they are visible in any file manager
+ * (no root or adb required).
  *
- * Reports are saved to: Android/data/<package>/files/crash_reports/
- * Performance log:    Android/data/<package>/files/performance_log.txt
+ * Reports are saved to: Downloads/Inkfolio/crash_reports/crash_<timestamp>.txt
+ * Performance log:    Downloads/Inkfolio/performance_log.txt
  */
 object CrashLogger {
 
+    private val ROOT_DIR_NAME = "Inkfolio"
     private val CRASH_DIR_NAME = "crash_reports"
 
     /**
@@ -30,13 +31,7 @@ object CrashLogger {
      * crashes during app startup.
      */
     fun install(context: Context) {
-        val externalFilesDir = context.getExternalFilesDir(null)
-        val crashDir =
-            if (externalFilesDir != null) {
-                File(externalFilesDir, CRASH_DIR_NAME)
-            } else {
-                File(context.filesDir, CRASH_DIR_NAME)
-            }
+        val crashDir = getCrashDir(context)
         crashDir.mkdirs()
 
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -50,6 +45,16 @@ object CrashLogger {
                 previousHandler.uncaughtException(thread, throwable)
             }
         }
+    }
+
+    private fun getCrashDir(context: Context): File {
+        // Prefer the public Downloads directory so the file is visible
+        // in any file manager without root or adb.
+        val downloadsDir =
+            Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS
+            )
+        return File(File(downloadsDir, ROOT_DIR_NAME), CRASH_DIR_NAME)
     }
 
     private fun writeReport(
@@ -96,20 +101,36 @@ object CrashLogger {
                 }
             }
         } catch (_: Exception) {
-            // If writing the report fails, there's nothing more we can do.
+            // Fallback to app-internal storage if Downloads is not writable.
+            try {
+                val internalDir =
+                    File(context.filesDir, "crash_reports")
+                internalDir.mkdirs()
+                val fallbackFile = File(internalDir, "crash_${timestamp}.txt")
+                FileWriter(fallbackFile).use { fw ->
+                    PrintWriter(fw).use { pw ->
+                        pw.println("=== Inkfolio Crash Report (Fallback) ===")
+                        pw.println("Timestamp: $dateStr")
+                        pw.println("Exception: ${throwable::class.java.name}")
+                        pw.println("Message: ${throwable.message ?: "no message"}")
+                        throwable.printStackTrace(pw)
+                    }
+                }
+            } catch (_: Exception) {
+                // If writing fails completely, there's nothing more we can do.
+            }
         }
     }
 
     /**
-     * Returns the log file path for the performance log.
+     * Returns the log file path for the performance log in Downloads.
      */
     fun performanceLogFile(context: Context): File {
-        val externalFilesDir = context.getExternalFilesDir(null)
-        return if (externalFilesDir != null) {
-            File(externalFilesDir, "performance_log.txt")
-        } else {
-            File(context.filesDir, "performance_log.txt")
-        }
+        val downloadsDir =
+            Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS
+            )
+        return File(File(downloadsDir, ROOT_DIR_NAME), "performance_log.txt")
     }
 
     /**
@@ -118,6 +139,8 @@ object CrashLogger {
      */
     fun logPerformance(context: Context, tag: String, message: String) {
         val logFile = performanceLogFile(context)
+        // Ensure the parent directory exists
+        logFile.parentFile.mkdirs()
         val line = "${DATE_FORMAT.format(Date())}  [$tag]  $message"
         try {
             FileWriter(logFile, true).use { fw ->
