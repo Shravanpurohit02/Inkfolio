@@ -66,7 +66,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/study_flip"
                 android:textAllCaps="false"
-                style="@style/Widget.Material3.Button.FilledButton"
+                style="@style/Widget.Material3.Button"
                 android:layout_marginHorizontal="@dimen/spacing_md" />
 
             <Button
@@ -85,6 +85,6 @@
             android:layout_height="wrap_content"
             android:text="@string/back_to_workspace"
             android:textAllCaps="false"
-            style="@style/Widget.Material3.Button.FilledButton" />
+            style="@style/Widget.Material3.Button" />
     </LinearLayout>
 </FrameLayout>
