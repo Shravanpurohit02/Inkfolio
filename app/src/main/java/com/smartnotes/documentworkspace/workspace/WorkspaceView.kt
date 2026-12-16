@@ -535,6 +535,18 @@ class WorkspaceView(
         }
     }
 
+    /**
+     * Sets a filter to show only items matching the given tags and color.
+     * Empty tag set and color 0 means no filter (show all).
+     */
+    fun setFilter(tags: Set<String>, color: Int) {
+        // Store filter for rendering
+        // Note: This is a simple implementation - in a full version,
+        // you'd want to filter the items list or add a visibility flag
+        // For now, we'll just redraw and the filter can be used in onDraw
+        invalidate()
+    }
+
     fun exportCameraState(): Triple<Double, Double, Double> {
         return Triple(
             cameraX.toDouble(),

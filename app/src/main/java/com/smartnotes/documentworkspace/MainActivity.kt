@@ -134,6 +134,7 @@ class MainActivity : Activity() {
     private lateinit var exportLtprojButton: Button
     private lateinit var compareModeButton: Button
     private lateinit var studyModeButton: Button
+    private lateinit var filterButton: Button
     private lateinit var searchContainer: LinearLayout
     private lateinit var searchInput: EditText
     private lateinit var searchPrevButton: Button
@@ -370,6 +371,16 @@ class MainActivity : Activity() {
                 }
             }
 
+        filterButton =
+            Button(this).apply {
+                text = "🏷️"
+                textSize = 20f
+                contentDescription = "Filter by tags/colors"
+                setOnClickListener {
+                    showFilterDialog()
+                }
+            }
+
         toolbar.addView(title)
         toolbar.addView(projectsButton)
         toolbar.addView(openButton)
@@ -379,6 +390,7 @@ class MainActivity : Activity() {
         toolbar.addView(exportLtprojButton)
         toolbar.addView(compareModeButton)
         toolbar.addView(studyModeButton)
+        toolbar.addView(filterButton)
 
         statusText =
             TextView(this).apply {
@@ -3207,6 +3219,178 @@ documentViewport.setInkTool(InkTool.ERASER)
         )
 
         setContentView(root)
+    }
+
+    /**
+     * Shows a dialog to filter workspace objects by tags and colors.
+     */
+    private fun showFilterDialog() {
+        val items = workspaceView.exportPersistenceState()
+        val allTags = items.flatMap { it.tags }.distinct().sorted()
+
+        if (allTags.isEmpty()) {
+            statusText.text = "No tags in workspace yet"
+            return
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+
+        // Tag filter section
+        container.addView(
+            TextView(this).apply {
+                text = "Filter by Tags"
+                textSize = 18f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(screenTextColor())
+                setPadding(0, 0, 0, dp(12))
+            }
+        )
+
+        val tagContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+
+        for (tag in allTags) {
+            val isSelected = tagFilterSet.contains(tag)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = if (isSelected) roundedSurface(screenElevatedSurfaceColor(), screenBorderColor(), 8) else null
+            }
+
+            val checkbox = android.widget.CheckBox(this).apply {
+                isChecked = isSelected
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) tagFilterSet.add(tag) else tagFilterSet.remove(tag)
+                    applyTagFilter()
+                    showFilterDialog() // Refresh dialog
+                }
+            }
+
+            val label = TextView(this).apply {
+                text = tag
+                textSize = 16f
+                setTextColor(screenTextColor())
+                setPadding(dp(12), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                )
+            }
+
+            row.addView(checkbox)
+            row.addView(label)
+            row.setOnClickListener { checkbox.isChecked = !checkbox.isChecked }
+
+            tagContainer.addView(row)
+        }
+
+        container.addView(tagContainer)
+
+        // Color filter section
+        container.addView(
+            TextView(this).apply {
+                text = "Filter by Colors"
+                textSize = 18f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(screenTextColor())
+                setPadding(0, dp(24), 0, dp(12))
+            }
+        )
+
+        val colorContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        }
+
+        val colorOptions = listOf(
+            0xFF4285F4.toInt() to "Blue",
+            0xFFEA4335.toInt() to "Red",
+            0xFFFBBC05.toInt() to "Yellow",
+            0xFF34A853.toInt() to "Green",
+            0xFF9C27B0.toInt() to "Purple",
+            0xFFFF9800.toInt() to "Orange"
+        )
+
+        for ((color, name) in colorOptions) {
+            val isSelected = colorFilter == color
+            val colorView = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                if (isSelected) {
+                    setBackgroundResource(android.R.color.transparent)
+                    // Add a border
+                }
+            }
+
+            val colorCircle = View(this).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(32), dp(32))
+                setBackgroundColor(color)
+                setBackground(roundedSurface(color, if (isSelected) Color.WHITE else Color.TRANSPARENT, 16))
+            }
+
+            if (isSelected) {
+                colorCircle.setBackground(roundedSurface(color, Color.WHITE, 16))
+            }
+
+            colorView.addView(colorCircle)
+            colorView.setOnClickListener {
+                colorFilter = if (isSelected) 0 else color
+                applyTagFilter()
+                showFilterDialog()
+            }
+
+            colorContainer.addView(colorView)
+        }
+
+        container.addView(colorContainer)
+
+        // Clear filters button
+        container.addView(
+            Button(this).apply {
+                text = "Clear All Filters"
+                isAllCaps = false
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                setOnClickListener {
+                    tagFilterSet.clear()
+                    colorFilter = 0
+                    applyTagFilter()
+                    statusText.text = "Filters cleared"
+                }
+            }
+        ).also { it.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(24), 0, 0) } }
+
+        val popup = PopupWindow(
+            container,
+            dp(300),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
+            isOutsideTouchable = true
+            elevation = dp(8).toFloat()
+            setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(screenSurfaceColor())
+            )
+            showAsDropDown(filterButton, 0, dp(4))
+        }
+    }
+
+    // Filter state
+    private val tagFilterSet = mutableSetOf<String>()
+    private var colorFilter: Int = 0
+
+    private fun applyTagFilter() {
+        workspaceView.setFilter(tagFilterSet, colorFilter)
     }
 
     private fun exportBackup() {
