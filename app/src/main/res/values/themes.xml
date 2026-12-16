@@ -267,10 +267,7 @@
         <item name="chipBackgroundColor">@color/chip_filter_bg</item>
         <item name="chipStrokeColor">@color/outline_variant</item>
         <item name="chipStrokeWidth">1dp</item>
-        <item name="android:checkedChipBackgroundColor">@color/primary_container</item>
-        <item name="android:checkedChipStrokeColor">@color/primary</item>
         <item name="android:textColor">@color/on_surface</item>
-        <item name="android:checkedTextColor">@color/on_primary_container</item>
     </style>
 
     <!-- Divider -->
