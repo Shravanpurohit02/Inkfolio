@@ -98,7 +98,7 @@ class MainActivity : Activity() {
     private lateinit var workspaceRoot: LinearLayout
     private var pendingProjectId: ProjectId? = null
     private var selectedCatalogProject: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject? = null
-    private enum class AppScreen { PROJECT_LIBRARY, PROJECT_DOCUMENTS, WORKSPACE, SETTINGS, ALL_DOCUMENTS }
+    private enum class AppScreen { PROJECT_LIBRARY, PROJECT_DOCUMENTS, WORKSPACE, SETTINGS, ALL_DOCUMENTS, STUDY_MODE }
     private enum class ProjectSortOrder { LAST_MODIFIED, ALPHABETICAL, PDF_COUNT }
     private enum class ProjectFilter { ALL_PROJECTS, RECENT }
     private val IMPORT_BACKUP_REQUEST_CODE = 1002
@@ -133,6 +133,7 @@ class MainActivity : Activity() {
     private lateinit var exportWordButton: Button
     private lateinit var exportLtprojButton: Button
     private lateinit var compareModeButton: Button
+    private lateinit var studyModeButton: Button
     private lateinit var searchContainer: LinearLayout
     private lateinit var searchInput: EditText
     private lateinit var searchPrevButton: Button
@@ -359,6 +360,16 @@ class MainActivity : Activity() {
                 }
             }
 
+        studyModeButton =
+            Button(this).apply {
+                text = "🃏"
+                textSize = 20f
+                contentDescription = "Study mode (flashcards)"
+                setOnClickListener {
+                    showStudyMode()
+                }
+            }
+
         toolbar.addView(title)
         toolbar.addView(projectsButton)
         toolbar.addView(openButton)
@@ -367,6 +378,7 @@ class MainActivity : Activity() {
         toolbar.addView(exportWordButton)
         toolbar.addView(exportLtprojButton)
         toolbar.addView(compareModeButton)
+        toolbar.addView(studyModeButton)
 
         statusText =
             TextView(this).apply {
@@ -2981,6 +2993,207 @@ documentViewport.setInkTool(InkTool.ERASER)
                 showProjectLibrary()
             }
         )
+
+        root.addView(
+            makeBottomNav(currentScreen) { screen ->
+                when (screen) {
+                    AppScreen.PROJECT_LIBRARY -> showProjectLibrary()
+                    AppScreen.ALL_DOCUMENTS -> showAllDocuments()
+                    AppScreen.SETTINGS -> showSettings()
+                    else -> {}
+                }
+            }
+        )
+
+        setContentView(root)
+    }
+
+    /**
+     * Shows Study Mode - flashcards from workspace excerpts.
+     */
+    private fun showStudyMode() {
+        if (::workspaceRoot.isInitialized && currentScreen == AppScreen.WORKSPACE) {
+            saveWorkspaceState()
+        }
+
+        currentScreen = AppScreen.STUDY_MODE
+        val (root, content) = makeScreenRoot(
+            "Study Mode",
+            "Review your excerpts as flashcards."
+        )
+
+        val workspaceItems = workspaceView.exportPersistenceState()
+        val excerpts = workspaceItems.filter { it.type == WorkspaceObjectType.EXCERPT }
+
+        if (excerpts.isEmpty()) {
+            content.addView(
+                TextView(this).apply {
+                    text = "No excerpts to study.\nAdd excerpts from PDF text first."
+                    textSize = 18f
+                    setTextColor(screenSecondaryTextColor())
+                    gravity = Gravity.CENTER
+                    setPadding(dp(24), dp(48), dp(24), dp(48))
+                }
+            )
+        } else {
+            content.addView(
+                makeScreenText("${excerpts.size} excerpts ready", 12f).apply {
+                    letterSpacing = 0.10f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setPadding(dp(4), 0, dp(4), dp(12))
+                }
+            )
+
+            // Flashcard container
+            val flashcardContainer = FrameLayout(this)
+            val flashcardParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            ).apply { gravity = Gravity.CENTER }
+            flashcardContainer.layoutParams = flashcardParams
+
+            var currentCardIndex = 0
+            var isFlipped = false
+
+            fun renderCard() {
+                flashcardContainer.removeAllViews()
+                val item = excerpts[currentCardIndex]
+
+                val card = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(24), dp(32), dp(24), dp(32))
+                    background = roundedSurface(
+                        if (isFlipped) screenSurfaceColor() else screenElevatedSurfaceColor(),
+                        screenBorderColor(),
+                        20
+                    )
+                    elevation = dp(8).toFloat()
+                }
+
+                card.setOnClickListener {
+                    isFlipped = !isFlipped
+                    renderCard()
+                }
+
+                if (!isFlipped) {
+                    // Front: Question/Excerpt text
+                    card.addView(
+                        TextView(this@MainActivity).apply {
+                            text = item.excerpt?.displayText ?: ""
+                            textSize = 20f
+                            setTextColor(screenTextColor())
+                            gravity = Gravity.CENTER
+                            setLineSpacing(dp(8).toFloat(), 1.4f)
+                        }
+                    )
+                    card.addView(
+                        TextView(this@MainActivity).apply {
+                            text = "Tap to reveal source"
+                            textSize = 14f
+                            setTextColor(screenSecondaryTextColor())
+                            gravity = Gravity.CENTER
+                            setPadding(0, dp(16), 0, 0)
+                        }
+                    )
+                } else {
+                    // Back: Source info + jump button
+                    val anchor = item.excerpt?.sourceAnchor
+                    val pageNum = anchor?.pageIndex?.plus(1) ?: 0
+
+                    card.addView(
+                        TextView(this@MainActivity).apply {
+                            text = "Source: Page $pageNum"
+                            textSize = 16f
+                            setTextColor(screenTextColor())
+                            gravity = Gravity.CENTER
+                            setPadding(0, 0, 0, dp(16))
+                        }
+                    )
+
+                    card.addView(
+                        Button(this@MainActivity).apply {
+                            text = "Jump to Source"
+                            isAllCaps = false
+                            textSize = 15f
+                            minHeight = dp(48)
+                            setPadding(dp(24), dp(12), dp(24), dp(12))
+                            setOnClickListener {
+                                if (documentHandle != null && anchor != null) {
+                                    documentViewport.scrollToPage(anchor.pageIndex)
+                                    showWorkspace()
+                                }
+                            }
+                        }
+                    )
+                }
+
+                flashcardContainer.addView(card)
+            }
+
+            renderCard()
+
+            // Navigation controls
+            val navRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(24), 0, 0)
+            }
+
+            val prevButton = Button(this).apply {
+                text = "‹ Previous"
+                isAllCaps = false
+                setOnClickListener {
+                    if (currentCardIndex > 0) {
+                        currentCardIndex--
+                        isFlipped = false
+                        renderCard()
+                    }
+                }
+            }
+
+            val nextButton = Button(this).apply {
+                text = "Next ›"
+                isAllCaps = false
+                setOnClickListener {
+                    if (currentCardIndex < excerpts.size - 1) {
+                        currentCardIndex++
+                        isFlipped = false
+                        renderCard()
+                    }
+                }
+            }
+
+            val counterText = TextView(this).apply {
+                text = "${currentCardIndex + 1} / ${excerpts.size}"
+                textSize = 16f
+                setTextColor(screenTextColor())
+                setPadding(dp(24), 0, dp(24), 0)
+                gravity = Gravity.CENTER
+            }
+
+            navRow.addView(prevButton)
+            navRow.addView(counterText)
+            navRow.addView(nextButton)
+
+            flashcardContainer.addView(
+                navRow,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM
+                ).apply { setMargins(0, 0, 0, dp(24)) }
+            )
+
+            content.addView(flashcardContainer)
+
+            // Back button
+            content.addView(
+                makeScreenButton("‹  Back to workspace") {
+                    showWorkspace()
+                }
+            )
+        }
 
         root.addView(
             makeBottomNav(currentScreen) { screen ->
