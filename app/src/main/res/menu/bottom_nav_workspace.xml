@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_read"
+        android:icon="@drawable/ic_select"
+        android:title="Read" />
+    <item
+        android:id="@+id/nav_canvas"
+        android:icon="@drawable/ic_pen"
+        android:title="Canvas" />
+    <item
+        android:id="@+id/nav_search"
+        android:icon="@drawable/ic_search"
+        android:title="Search" />
+    <item
+        android:id="@+id/nav_study"
+        android:icon="@drawable/ic_study"
+        android:title="Study" />
+</menu>

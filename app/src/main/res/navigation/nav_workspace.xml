@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/nav_workspace"
+    app:startDestination="@id/readFragment">
+
+    <fragment
+        android:id="@+id/readFragment"
+        android:name="com.smartnotes.documentworkspace.ui.ReadFragment"
+        android:label="Read"
+        tools:layout="@layout/fragment_read" />
+
+    <fragment
+        android:id="@+id/canvasFragment"
+        android:name="com.smartnotes.documentworkspace.ui.CanvasFragment"
+        android:label="Canvas"
+        tools:layout="@layout/fragment_canvas" />
+
+    <fragment
+        android:id="@+id/searchFragment"
+        android:name="com.smartnotes.documentworkspace.ui.SearchFragment"
+        android:label="Search"
+        tools:layout="@layout/fragment_search" />
+
+</navigation>
