@@ -127,6 +127,19 @@ class MainActivity : Activity() {
     private var currentInkWidthDp: Float = 2.5f
     private lateinit var connectionOverlay: ConnectionOverlayView
 
+    // Search UI state
+    private lateinit var searchButton: Button
+    private lateinit var searchContainer: LinearLayout
+    private lateinit var searchInput: EditText
+    private lateinit var searchPrevButton: Button
+    private lateinit var searchNextButton: Button
+    private lateinit var searchCloseButton: Button
+    private lateinit var searchResultsText: TextView
+    private var searchResults: List<com.smartnotes.document.api.DocumentSearchHit> = emptyList()
+    private var searchCurrentIndex: Int = -1
+    private var searchJob: Job? = null
+    private var searchQuery: String = ""
+
     private val documentEngine by lazy {
         PdfDocumentEngine(applicationContext)
     }
@@ -290,9 +303,20 @@ class MainActivity : Activity() {
                 }
             }
 
+        searchButton =
+            Button(this).apply {
+                text = "🔍"
+                textSize = 20f
+                contentDescription = "Search in document"
+                setOnClickListener {
+                    toggleSearch()
+                }
+            }
+
         toolbar.addView(title)
         toolbar.addView(projectsButton)
         toolbar.addView(openButton)
+        toolbar.addView(searchButton)
 
         statusText =
             TextView(this).apply {
@@ -579,6 +603,90 @@ documentViewport.setInkTool(InkTool.ERASER)
 
         root.addView(
             statusText,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        // Search container (initially hidden)
+        searchContainer =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                visibility = View.GONE
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    0
+                )
+                elevation = dp(2).toFloat()
+            }
+
+        searchInput =
+            EditText(this).apply {
+                hint = "Search in document..."
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                )
+                textSize = 15f
+                setTextColor(screenTextColor())
+                setHintTextColor(screenSecondaryTextColor())
+                setSingleLine(true)
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                setOnEditorActionListener { _, actionId, _ ->
+                    if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                        performSearch(searchInput.text.toString().trim())
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+
+        searchPrevButton =
+            Button(this).apply {
+                text = "↑"
+                textSize = 16f
+                contentDescription = "Previous match"
+                setOnClickListener { navigateSearch(-1) }
+            }
+
+        searchNextButton =
+            Button(this).apply {
+                text = "↓"
+                textSize = 16f
+                contentDescription = "Next match"
+                setOnClickListener { navigateSearch(1) }
+            }
+
+        searchCloseButton =
+            Button(this).apply {
+                text = "✕"
+                textSize = 16f
+                contentDescription = "Close search"
+                setOnClickListener { closeSearch() }
+            }
+
+        searchResultsText =
+            TextView(this).apply {
+                text = ""
+                textSize = 13f
+                setTextColor(screenSecondaryTextColor())
+                setPadding(dp(8), 0, dp(8), 0)
+            }
+
+        searchContainer.addView(searchInput)
+        searchContainer.addView(searchPrevButton)
+        searchContainer.addView(searchNextButton)
+        searchContainer.addView(searchCloseButton)
+        searchContainer.addView(searchResultsText)
+
+        root.addView(
+            searchContainer,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -3710,6 +3818,95 @@ documentViewport.setInkTool(InkTool.ERASER)
             intent,
             OPEN_DOCUMENT_REQUEST_CODE
         )
+    }
+
+    private fun toggleSearch() {
+        if (searchContainer.visibility == View.VISIBLE) {
+            closeSearch()
+        } else {
+            openSearch()
+        }
+    }
+
+    private fun openSearch() {
+        if (documentHandle == null) {
+            statusText.text = "No document open to search"
+            return
+        }
+        searchContainer.visibility = View.VISIBLE
+        searchInput.requestFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imm.showSoftInput(searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun closeSearch() {
+        searchContainer.visibility = View.GONE
+        searchInput.text.clear()
+        searchResults.clear()
+        searchCurrentIndex = -1
+        searchQuery = ""
+        searchResultsText.text = ""
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imm.hideSoftInputFromWindow(searchInput.windowToken, 0)
+        documentViewport.clearSearchHighlight()
+    }
+
+    private fun performSearch(query: String) {
+        if (query.isBlank() || documentHandle == null) {
+            searchResults.clear()
+            searchCurrentIndex = -1
+            searchResultsText.text = "No results"
+            return
+        }
+
+        searchQuery = query
+        searchJob?.cancel()
+        searchJob = activityScope.launch {
+            try {
+                val results = documentEngine.search(documentHandle!!, query)
+                withContext(Dispatchers.Main.immediate) {
+                    searchResults = results
+                    searchCurrentIndex = if (results.isNotEmpty()) 0 else -1
+                    updateSearchUI()
+                    if (results.isNotEmpty()) {
+                        highlightCurrentMatch()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("DocumentWorkspace", "Search failed", e)
+                withContext(Dispatchers.Main.immediate) {
+                    searchResultsText.text = "Search failed"
+                }
+            }
+        }
+    }
+
+    private fun navigateSearch(delta: Int) {
+        if (searchResults.isEmpty()) return
+        searchCurrentIndex = (searchCurrentIndex + delta + searchResults.size) % searchResults.size
+        updateSearchUI()
+        highlightCurrentMatch()
+    }
+
+    private fun updateSearchUI() {
+        if (searchResults.isEmpty()) {
+            searchResultsText.text = "No matches for \"$searchQuery\""
+            searchPrevButton.isEnabled = false
+            searchNextButton.isEnabled = false
+        } else {
+            searchResultsText.text = "${searchCurrentIndex + 1} of ${searchResults.size}"
+            searchPrevButton.isEnabled = true
+            searchNextButton.isEnabled = true
+        }
+    }
+
+    private fun highlightCurrentMatch() {
+        if (searchCurrentIndex < 0 || searchCurrentIndex >= searchResults.size) return
+        val hit = searchResults[searchCurrentIndex]
+        documentViewport.setSearchHighlight(hit.pageIndex, hit.rectangles)
+        documentViewport.scrollToPage(hit.pageIndex)
     }
 
     @Deprecated(

@@ -36,7 +36,8 @@ class DocumentViewport(
         val widthPixels: Int,
         val heightPixels: Int,
         var text: PageText,
-        var bitmap: Bitmap? = null
+        var bitmap: Bitmap? = null,
+        var searchHighlightRects: List<TextRect>? = null
     ) {
         init {
             require(widthPixels > 0)
@@ -78,6 +79,7 @@ class DocumentViewport(
         private const val PAGE_GAP_DP = 12
 
         private const val SELECTION_ALPHA = 72
+        private const val SEARCH_HIGHLIGHT_ALPHA = 120
         private const val PEN_WIDTH = 2.5f
         private const val HIGHLIGHTER_WIDTH = 18f
         private const val PEN_OPACITY = 1f
@@ -107,6 +109,16 @@ class DocumentViewport(
                 SELECTION_ALPHA,
                 255,
                 225,
+                0
+            )
+        }
+
+    private val searchHighlightPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            setARGB(
+                SEARCH_HIGHLIGHT_ALPHA,
+                255,
+                200,
                 0
             )
         }
@@ -759,6 +771,24 @@ class DocumentViewport(
         invalidate()
     }
 
+    fun setSearchHighlight(
+        pageIndex: Int,
+        rects: List<TextRect>
+    ) {
+        if (pageIndex !in pages.indices) {
+            return
+        }
+        pages[pageIndex].searchHighlightRects = rects
+        invalidate()
+    }
+
+    fun clearSearchHighlight() {
+        for (page in pages) {
+            page.searchHighlightRects = null
+        }
+        invalidate()
+    }
+
     fun clearPageBitmap(
         pageIndex: Int
     ) {
@@ -846,6 +876,17 @@ class DocumentViewport(
                     page,
                     bitmapRect
                 )
+            }
+
+            // Draw search highlights for this page
+            page.searchHighlightRects?.forEach { textRect ->
+                val highlightRect = RectF(
+                    textRect.left.toFloat(),
+                    bitmapRect.top + textRect.top.toFloat(),
+                    textRect.right.toFloat(),
+                    bitmapRect.top + textRect.bottom.toFloat()
+                )
+                canvas.drawRect(highlightRect, searchHighlightPaint)
             }
 
             canvas.drawText(
