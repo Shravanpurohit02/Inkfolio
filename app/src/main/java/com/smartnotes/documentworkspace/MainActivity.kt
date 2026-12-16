@@ -4522,36 +4522,38 @@ documentViewport.setInkTool(InkTool.ERASER)
                                       }
                                   }
 
-                                  // Yield to the UI thread between batches so the
-                                  // app stays responsive during text extraction.
-                                  delay(delayMs)
-
-                                  withContext(Dispatchers.Main.immediate) {
-                                      if (documentHandle == handle) {
-                                          statusText.text =
-                                              "Reading text: page " +
-                                              "$batchEnd of $pageCount\u2026"
-                                      }
-                                  }
                               }
+
+                              // Yield to the UI thread between batches so the
+                              // app stays responsive during text extraction.
+                              delay(delayMs)
 
                               withContext(Dispatchers.Main.immediate) {
                                   if (documentHandle == handle) {
-                                      val totalCharacters =
-                                          pageTexts.sumOf { it.text.length }
-
                                       statusText.text =
-                                          "Page 1 of $pageCount \u2022 " +
-                                          "$totalCharacters text chars"
-
-                                      android.util.Log.i(
-                                          "DocumentWorkspace",
-                                          "PDF_TEXT_EXTRACTION_COMPLETE " +
-                                              "pages=$pageCount " +
-                                              "characters=$totalCharacters"
-                                      )
+                                          "Reading text: page " +
+                                          "$batchEnd of $pageCount\u2026"
                                   }
                               }
+                          }
+
+                          withContext(Dispatchers.Main.immediate) {
+                              if (documentHandle == handle) {
+                                  val totalCharacters =
+                                      pageTexts.sumOf { it.text.length }
+
+                                  statusText.text =
+                                      "Page 1 of $pageCount \u2022 " +
+                                      "$totalCharacters text chars"
+
+                                  android.util.Log.i(
+                                      "DocumentWorkspace",
+                                      "PDF_TEXT_EXTRACTION_COMPLETE " +
+                                          "pages=$pageCount " +
+                                          "characters=$totalCharacters"
+                                  )
+                              }
+                          }
                       } catch (cancelled: CancellationException) {
                           android.util.Log.i(
                               "DocumentWorkspace",
