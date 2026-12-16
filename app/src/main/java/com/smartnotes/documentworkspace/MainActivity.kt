@@ -4470,21 +4470,25 @@ documentViewport.setInkTool(InkTool.ERASER)
                   // Extract text after the first page has become visible.
                   // Process pages in small batches with delays so that text
                   // recognition does not monopolize the CPU and make the app
-                  // feel sluggish on large PDFs.
+                  // feel sluggish on large PDFs. Prioritize visible pages first.
                   documentTextJob = activityScope.launch(Dispatchers.IO) {
                       try {
                           val batchSize = 5
                           val delayMs = 200L
 
-                          for (batchStart in 0 until pageCount step batchSize) {
+                          // Build extraction order: visible pages first, then adjacent, then rest
+                          val extractionOrder = buildRenderOrder(pageCount, documentViewport)
+
+                          for (batchStart in 0 until extractionOrder.size step batchSize) {
                               if (!isActive || documentHandle != handle) {
                                   break
                               }
 
                               val batchEnd =
-                                  minOf(batchStart + batchSize, pageCount)
+                                  minOf(batchStart + batchSize, extractionOrder.size)
 
-                              for (pageIndex in batchStart until batchEnd) {
+                              for (batchIdx in batchStart until batchEnd) {
+                                  val pageIndex = extractionOrder[batchIdx]
                                   if (!isActive || documentHandle != handle) {
                                       break
                                   }
@@ -4521,7 +4525,6 @@ documentViewport.setInkTool(InkTool.ERASER)
                                           )
                                       }
                                   }
-
                               }
 
                               // Yield to the UI thread between batches so the
@@ -4531,8 +4534,8 @@ documentViewport.setInkTool(InkTool.ERASER)
                               withContext(Dispatchers.Main.immediate) {
                                   if (documentHandle == handle) {
                                       statusText.text =
-                                          "Reading text: page " +
-                                          "$batchEnd of $pageCount\u2026"
+                                          "Reading text: " +
+                                          "${batchEnd} of ${extractionOrder.size} pages…"
                                   }
                               }
                           }
@@ -4578,12 +4581,19 @@ documentViewport.setInkTool(InkTool.ERASER)
                   }
 
                   // Render the remaining pages independently of OCR.
+                  // Prioritize pages near the current viewport for faster perceived loading.
                   documentRenderJob = activityScope.launch(Dispatchers.IO) {
                       try {
-                          for (pageIndex in 1 until pageCount) {
+                          // Build render order: visible pages first, then adjacent, then rest
+                          val renderOrder = buildRenderOrder(pageCount, documentViewport)
+
+                          for (pageIndex in renderOrder) {
                               if (!isActive || documentHandle != handle) {
                                   break
                               }
+
+                              // Skip page 0 (already rendered)
+                              if (pageIndex == 0) continue
 
                               val renderedPage = documentEngine.render(
                                   handle,
@@ -4598,8 +4608,8 @@ documentViewport.setInkTool(InkTool.ERASER)
                               withContext(Dispatchers.Main.immediate) {
                                   if (
                                       documentHandle == handle &&
-                                      pageIndex < loadedPageCount &&
-                                      documentViewport.currentZoom() <= 1.05f
+                                          pageIndex < loadedPageCount &&
+                                          documentViewport.currentZoom() <= 1.05f
                                   ) {
                                       documentViewport.setPageBitmap(
                                           pageIndex = pageIndex,
@@ -4870,6 +4880,47 @@ documentViewport.setInkTool(InkTool.ERASER)
             "loadPdf",
             "end"
         )
+    }
+
+    /**
+     * Builds a page render order that prioritizes visible pages first,
+     * then adjacent pages, then the rest. This ensures the user sees
+     * content quickly while background rendering continues.
+     */
+    private fun buildRenderOrder(
+        pageCount: Int,
+        viewport: DocumentViewport
+    ): List<Int> {
+        val order = mutableListOf<Int>()
+        val added = mutableSetOf<Int>()
+
+        // 1. Visible pages first
+        val visible = viewport.visiblePageIndices()
+        for (pageIndex in visible) {
+            if (pageIndex !in added) {
+                order.add(pageIndex)
+                added.add(pageIndex)
+            }
+        }
+
+        // 2. Adjacent pages (one before/after each visible page)
+        for (pageIndex in visible) {
+            for (adjacent in pageIndex - 1..pageIndex + 1) {
+                if (adjacent in 0 until pageCount && adjacent !in added) {
+                    order.add(adjacent)
+                    added.add(adjacent)
+                }
+            }
+        }
+
+        // 3. Remaining pages in sequential order
+        for (pageIndex in 0 until pageCount) {
+            if (pageIndex !in added) {
+                order.add(pageIndex)
+            }
+        }
+
+        return order
     }
 
     private fun scheduleHighResolutionPdfRender() {

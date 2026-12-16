@@ -801,10 +801,17 @@ class DocumentViewport(
             -scrollYPosition / zoom
         )
 
-        pages.forEachIndexed { index, page ->
+        // Only draw pages that are currently visible (frustum culling).
+        // This dramatically improves performance for documents with many pages.
+        val visibleIndices = visiblePageIndices()
+        if (visibleIndices.isEmpty()) {
+            canvas.restore()
+            return
+        }
 
-            val rect =
-                pageRects[index]
+        for (index in visibleIndices) {
+            val page = pages[index]
+            val rect = pageRects[index]
 
             canvas.drawRect(
                 rect,
@@ -858,8 +865,7 @@ class DocumentViewport(
         )
 
         canvas.restore()
-}
-
+    }
     private fun drawTextSelection(
         canvas: Canvas,
         page: Page,
