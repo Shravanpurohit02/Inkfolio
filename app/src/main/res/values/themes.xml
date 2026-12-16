@@ -202,6 +202,9 @@
         <item name="cornerSizeBottomRight">0dp</item>
     </style>
 
+    <!-- Base Inkfolio Style (reference for sub-styles) -->
+    <style name="Widget.Inkfolio" />
+
     <!-- Toolbar Styles -->
     <style name="Widget.Inkfolio.Toolbar" parent="Widget.Material3.Toolbar">
         <item name="android:background">@color/toolbar_bg</item>
