@@ -129,6 +129,9 @@ class MainActivity : Activity() {
 
     // Search UI state
     private lateinit var searchButton: Button
+    private lateinit var exportPdfButton: Button
+    private lateinit var exportWordButton: Button
+    private lateinit var exportLtprojButton: Button
     private lateinit var searchContainer: LinearLayout
     private lateinit var searchInput: EditText
     private lateinit var searchPrevButton: Button
@@ -313,10 +316,43 @@ class MainActivity : Activity() {
                 }
             }
 
+        exportPdfButton =
+            Button(this).apply {
+                text = "📄"
+                textSize = 20f
+                contentDescription = "Export annotated PDF"
+                setOnClickListener {
+                    exportAnnotatedPdf()
+                }
+            }
+
+        exportWordButton =
+            Button(this).apply {
+                text = "📝"
+                textSize = 20f
+                contentDescription = "Export Word document"
+                setOnClickListener {
+                    exportWordDocument()
+                }
+            }
+
+        exportLtprojButton =
+            Button(this).apply {
+                text = "📦"
+                textSize = 20f
+                contentDescription = "Export .ltproj project"
+                setOnClickListener {
+                    exportProjectAsLtproj()
+                }
+            }
+
         toolbar.addView(title)
         toolbar.addView(projectsButton)
         toolbar.addView(openButton)
         toolbar.addView(searchButton)
+        toolbar.addView(exportPdfButton)
+        toolbar.addView(exportWordButton)
+        toolbar.addView(exportLtprojButton)
 
         statusText =
             TextView(this).apply {
@@ -4419,6 +4455,533 @@ documentViewport.setInkTool(InkTool.ERASER)
                 json
             }
         }
+    }
+
+    /**
+     * Exports the currently open document with annotations (highlights, ink, notes)
+     * as a new annotated PDF file.
+     */
+    private fun exportAnnotatedPdf() {
+        val projectId = currentProjectId ?: run {
+            statusText.text = "No project is open."
+            return
+        }
+        val documentId = currentDocumentId ?: run {
+            statusText.text = "No document is open."
+            return
+        }
+        val sourceUri = currentSourceUri ?: run {
+            statusText.text = "No source URI."
+            return
+        }
+        val displayName = currentDisplayName ?: run {
+            statusText.text = "No display name."
+            return
+        }
+
+        openButton.isEnabled = false
+        progressBar.visibility = ProgressBar.VISIBLE
+        statusText.text = "Exporting annotated PDF…"
+
+        activityScope.launch {
+            try {
+                val exportFile = withContext(Dispatchers.IO) {
+                    val exportsDir =
+                        File(
+                            getExternalFilesDir(null) ?: filesDir,
+                            "exports"
+                        ).apply { mkdirs() }
+
+                    val timestamp =
+                        java.text.SimpleDateFormat(
+                            "yyyyMMdd_HHmmss",
+                            java.util.Locale.getDefault()
+                        ).format(java.util.Date())
+                    val safeName = displayName.replace("[^a-zA-Z0-9]".toRegex(), "_")
+                    val exportFile = File(exportsDir, "$safeName-$timestamp-annotated.pdf")
+
+                    // Create annotated PDF using PDFBox
+                    val pdfUri = android.net.Uri.parse(sourceUri)
+                    val inputStream = contentResolver.openInputStream(pdfUri)
+                        ?: throw IOException("Unable to read PDF: $sourceUri")
+
+                    val pdfDocument = try {
+                        com.tom_roush.pdfbox.pdmodel.PDDocument.load(inputStream)
+                    } finally {
+                        inputStream.close()
+                    }
+
+                    try {
+                        // Render each page with annotations
+                        for (pageIndex in 0 until pdfDocument.numberOfPages) {
+                            val page = pdfDocument.getPage(pageIndex)
+                            val mediaBox = page.mediaBox
+                            val pageWidth = mediaBox.width.toFloat()
+                            val pageHeight = mediaBox.height.toFloat()
+
+                            // Create a bitmap with annotations for this page
+                            val bitmap = renderPageWithAnnotations(
+                                pageIndex = pageIndex,
+                                pageWidth = pageWidth,
+                                pageHeight = pageHeight
+                            )
+
+                            if (bitmap != null) {
+                                // Draw the bitmap onto the PDF page
+                                val image = com.tom_roush.pdfbox.pdmodel.PDImageXObject.createFromBitmap(
+                                    pdfDocument, bitmap, 1.0f
+                                )
+                                val contentStream = com.tom_roush.pdfbox.pdmodel.edit.PDPageContentStream(
+                                    pdfDocument, page,
+                                    com.tom_roush.pdfbox.pdmodel.edit.PDPageContentStream.AppendMode.APPEND,
+                                    true
+                                )
+                                contentStream.drawImage(
+                                    image,
+                                    0f, 0f,
+                                    pageWidth, pageHeight
+                                )
+                                contentStream.close()
+                                bitmap.recycle()
+                            }
+                        }
+
+                        pdfDocument.save(exportFile)
+                        exportFile
+                    } finally {
+                        pdfDocument.close()
+                    }
+                }
+
+                withContext(Dispatchers.Main.immediate) {
+                    val contentUri =
+                        androidx.core.content.FileProvider.getUriForFile(
+                            this@MainActivity,
+                            "${packageName}.files",
+                            exportFile
+                        )
+                    val intent =
+                        android.content.Intent(
+                            android.content.Intent.ACTION_SEND
+                        ).apply {
+                            setType("application/pdf")
+                            putExtra(
+                                android.content.Intent.EXTRA_STREAM,
+                                contentUri
+                            )
+                            addFlags(
+                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            )
+                        }
+                    statusText.text = "Annotated PDF export complete."
+                    startActivity(
+                        android.content.Intent.createChooser(
+                            intent,
+                            "Share annotated PDF"
+                        )
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.e(
+                    "DocumentWorkspace",
+                    "ANNOTATED_PDF_EXPORT_FAILED",
+                    error
+                )
+                withContext(Dispatchers.Main.immediate) {
+                    statusText.text = "Export failed: ${error.message}"
+                }
+            } finally {
+                withContext(Dispatchers.Main.immediate) {
+                    progressBar.visibility = ProgressBar.GONE
+                    openButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    /**
+     * Renders a page with all annotations (highlights, ink strokes, text notes)
+     * as a bitmap that can be drawn onto a PDF page.
+     */
+    private fun renderPageWithAnnotations(
+        pageIndex: Int,
+        pageWidth: Float,
+        pageHeight: Float
+    ): Bitmap? {
+        // Use the same render dimensions as the viewer
+        val scale = maxOf(
+            RENDER_WIDTH_PIXELS.toFloat() / pageWidth,
+            RENDER_HEIGHT_PIXELS.toFloat() / pageHeight
+        )
+        val renderWidth = (pageWidth * scale).toInt()
+        val renderHeight = (pageHeight * scale).toInt()
+
+        val bitmap = Bitmap.createBitmap(
+            renderWidth,
+            renderHeight,
+            Bitmap.Config.ARGB_8888
+        )
+
+        val canvas = Canvas(bitmap)
+        canvas.scale(scale, scale)
+
+        // Draw the original PDF page
+        val handle = documentHandle ?: return null
+        try {
+            val renderedPage = documentEngine.render(
+                handle,
+                pageIndex,
+                RenderViewport(
+                    widthPixels = RENDER_WIDTH_PIXELS,
+                    heightPixels = RENDER_HEIGHT_PIXELS,
+                    scale = scale
+                )
+            )
+            canvas.drawBitmap(renderedPage.bitmap, 0f, 0f, Paint())
+        } catch (e: Exception) {
+            android.util.Log.w("DocumentWorkspace", "Failed to render base page $pageIndex", e)
+        }
+
+        // Draw document ink strokes (highlights, pen) for this page
+        val docStrokes = documentViewport.getDocumentStrokes()
+            .filter { it.pageIndex == pageIndex }
+            .map { it.stroke }
+
+        for (stroke in docStrokes) {
+            drawStrokeOnCanvas(canvas, stroke, scale)
+        }
+
+        // Draw workspace items that are anchored to this page
+        val workspaceItems = workspaceView.exportPersistenceState()
+        for (item in workspaceItems) {
+            if (item.type == WorkspaceObjectType.EXCERPT) {
+                val anchor = item.sourceAnchor
+                if (anchor != null && anchor.pageIndex == pageIndex) {
+                    // Draw highlight for the excerpt
+                    drawExcerptHighlight(canvas, anchor, scale)
+                }
+            }
+        }
+
+        return bitmap
+    }
+
+    private fun drawStrokeOnCanvas(
+        canvas: Canvas,
+        stroke: Stroke,
+        scale: Float
+    ) {
+        if (stroke.points.isEmpty()) return
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = stroke.colorArgb
+            alpha = (stroke.opacity * 255f).toInt().coerceIn(0, 255)
+            strokeWidth = stroke.width / scale
+        }
+
+        val path = buildStrokePathForExport(stroke.points, scale)
+
+        if (stroke.points.size == 1) {
+            val pt = stroke.points.first()
+            canvas.drawCircle(
+                pt.x / scale,
+                pt.y / scale,
+                stroke.width / (2f * scale),
+                paint
+            )
+        } else {
+            canvas.drawPath(path, paint)
+        }
+    }
+
+    private fun buildStrokePathForExport(
+        points: List<StrokePoint>,
+        scale: Float
+    ): Path {
+        val path = Path()
+        if (points.isEmpty()) return path
+
+        val first = points[0]
+        path.moveTo(first.x / scale, first.y / scale)
+
+        for (i in 1 until points.size - 1) {
+            val current = points[i]
+            val next = points[i + 1]
+            val controlX = (current.x + next.x) / 2f / scale
+            val controlY = (current.y + next.y) / 2f / scale
+            path.quadTo(
+                current.x / scale,
+                current.y / scale,
+                controlX,
+                controlY
+            )
+        }
+
+        if (points.size >= 2) {
+            val last = points.last()
+            path.lineTo(last.x / scale, last.y / scale)
+        }
+
+        return path
+    }
+
+    private fun drawExcerptHighlight(
+        canvas: Canvas,
+        anchor: SourceAnchor,
+        scale: Float
+    ) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = 0xFFFFFF00.toInt() // Yellow highlight
+            alpha = 100
+        }
+
+        for (rect in anchor.rectangles) {
+            val highlightRect = RectF(
+                rect.left.toFloat() / scale,
+                rect.top.toFloat() / scale,
+                rect.right.toFloat() / scale,
+                rect.bottom.toFloat() / scale
+            )
+            canvas.drawRect(highlightRect, paint)
+        }
+    }
+
+    /**
+     * Exports the workspace content (excerpts, notes) as a Word (.docx) document.
+     */
+    private fun exportWordDocument() {
+        val projectId = currentProjectId ?: run {
+            statusText.text = "No project is open."
+            return
+        }
+        val documentId = currentDocumentId ?: run {
+            statusText.text = "No document is open."
+            return
+        }
+        val displayName = currentDisplayName ?: run {
+            statusText.text = "No display name."
+            return
+        }
+
+        openButton.isEnabled = false
+        progressBar.visibility = ProgressBar.VISIBLE
+        statusText.text = "Exporting Word document…"
+
+        activityScope.launch {
+            try {
+                val exportFile = withContext(Dispatchers.IO) {
+                    val exportsDir =
+                        File(
+                            getExternalFilesDir(null) ?: filesDir,
+                            "exports"
+                        ).apply { mkdirs() }
+
+                    val timestamp =
+                        java.text.SimpleDateFormat(
+                            "yyyyMMdd_HHmmss",
+                            java.util.Locale.getDefault()
+                        ).format(java.util.Date())
+                    val safeName = displayName.replace("[^a-zA-Z0-9]".toRegex(), "_")
+                    val exportFile = File(exportsDir, "$safeName-$timestamp.docx")
+
+                    // Build Word document using Apache POI style XML
+                    buildWordDocument(exportFile, projectId, documentId)
+
+                    exportFile
+                }
+
+                withContext(Dispatchers.Main.immediate) {
+                    val contentUri =
+                        androidx.core.content.FileProvider.getUriForFile(
+                            this@MainActivity,
+                            "${packageName}.files",
+                            exportFile
+                        )
+                    val intent =
+                        android.content.Intent(
+                            android.content.Intent.ACTION_SEND
+                        ).apply {
+                            setType(
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                            )
+                            putExtra(
+                                android.content.Intent.EXTRA_STREAM,
+                                contentUri
+                            )
+                            addFlags(
+                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            )
+                        }
+                    statusText.text = "Word export complete."
+                    startActivity(
+                        android.content.Intent.createChooser(
+                            intent,
+                            "Share Word document"
+                        )
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.e(
+                    "DocumentWorkspace",
+                    "WORD_EXPORT_FAILED",
+                    error
+                )
+                withContext(Dispatchers.Main.immediate) {
+                    statusText.text = "Export failed: ${error.message}"
+                }
+            } finally {
+                withContext(Dispatchers.Main.immediate) {
+                    progressBar.visibility = ProgressBar.GONE
+                    openButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun buildWordDocument(
+        exportFile: File,
+        projectId: ProjectId,
+        documentId: DocumentId
+    ) {
+        // Create a minimal .docx using Java's built-in XML (no external dependency)
+        // .docx is a ZIP archive with specific structure
+        val zip = java.util.zip.ZipOutputStream(
+            java.io.FileOutputStream(exportFile)
+        )
+
+        try {
+            // [Content_Types].xml
+            val contentTypes = """<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+    <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+    <Default Extension="xml" ContentType="application/xml"/>
+    <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>"""
+            zip.putNextEntry(java.util.zip.ZipEntry("[Content_Types].xml"))
+            zip.write(contentTypes.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+            zip.closeEntry()
+
+            // _rels/.rels
+            val rels = """<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>"""
+            zip.putNextEntry(java.util.zip.ZipEntry("_rels/.rels"))
+            zip.write(rels.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+            zip.closeEntry()
+
+            // word/_rels/document.xml.rels
+            val docRels = """<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"""
+            zip.putNextEntry(java.util.zip.ZipEntry("word/_rels/document.xml.rels"))
+            zip.write(docRels.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+            zip.closeEntry()
+
+            // word/document.xml - main content
+            val workspaceItems = workspaceView.exportPersistenceState()
+            val docContent = StringBuilder()
+            docContent.append("""<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+    <w:body>
+""")
+
+            // Title
+            docContent.append("""
+        <w:p>
+            <w:r>
+                <w:rPr><w:b/><w:sz w:val="32"/></w:rPr>
+                <w:t>Excerpts and Notes from ${displayName?.escapeXml() ?: "Document"}</w:t>
+            </w:r>
+        </w:p>
+        <w:p><w:r><w:t/></w:r></w:p>
+""")
+
+            var excerptCount = 0
+            var noteCount = 0
+
+            for (item in workspaceItems) {
+                when (item.type) {
+                    WorkspaceObjectType.EXCERPT -> {
+                        excerptCount++
+                        val excerptText = item.selectedText?.escapeXml() ?: ""
+                        val pageNum = item.sourceAnchor?.pageIndex?.plus(1) ?: 0
+                        docContent.append("""
+        <w:p>
+            <w:r>
+                <w:rPr><w:b/><w:sz w:val="24"/><w:color w:val="2E7D32"/></w:rPr>
+                <w:t>Excerpt $excerptCount (Page $pageNum)</w:t>
+            </w:r>
+        </w:p>
+        <w:p>
+            <w:r>
+                <w:rPr><w:sz w:val="22"/></w:rPr>
+                <w:t>$excerptText</w:t>
+            </w:r>
+        </w:p>
+        <w:p><w:r><w:t/></w:r></w:p>
+""")
+                    }
+                    WorkspaceObjectType.NOTE -> {
+                        noteCount++
+                        val noteText = item.noteText?.escapeXml() ?: ""
+                        docContent.append("""
+        <w:p>
+            <w:r>
+                <w:rPr><w:b/><w:sz w:val="24"/><w:color w:val="1565C0"/></w:rPr>
+                <w:t>Note $noteCount</w:t>
+            </w:r>
+        </w:p>
+        <w:p>
+            <w:r>
+                <w:rPr><w:sz w:val="22"/></w:rPr>
+                <w:t>$noteText</w:t>
+            </w:r>
+        </w:p>
+        <w:p><w:r><w:t/></w:r></w:p>
+""")
+                    }
+                }
+            }
+
+            if (excerptCount == 0 && noteCount == 0) {
+                docContent.append("""
+        <w:p>
+            <w:r>
+                <w:rPr><w:i/><w:sz w:val="22"/></w:rPr>
+                <w:t>No excerpts or notes in this workspace.</w:t>
+            </w:r>
+        </w:p>
+""")
+            }
+
+            docContent.append("""
+    </w:body>
+</w:document>""")
+
+            zip.putNextEntry(java.util.zip.ZipEntry("word/document.xml"))
+            zip.write(docContent.toString().toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+            zip.closeEntry()
+
+        } finally {
+            zip.close()
+        }
+    }
+
+    private fun String.escapeXml(): String {
+        return this
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&apos;")
     }
 
     private fun loadPdf(
