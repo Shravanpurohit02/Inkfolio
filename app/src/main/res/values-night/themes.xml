@@ -31,16 +31,9 @@
         <item name="colorOnError">@color/on_error</item>
         <item name="colorOnErrorContainer">@color/on_error_container</item>
 
-        <!-- Background -->
-        <item name="colorBackground">@color/background</item>
-        <item name="colorOnBackground">@color/on_background</item>
-
         <!-- Outline -->
         <item name="colorOutline">@color/outline</item>
         <item name="colorOutlineVariant">@color/outline_variant</item>
-
-        <!-- Scrim -->
-        <item name="colorScrim">@color/scrim</item>
 
         <!-- Status Bar & Navigation -->
         <item name="android:statusBarColor">@color/status_bar</item>

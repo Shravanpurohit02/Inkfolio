@@ -32,16 +32,9 @@
         <item name="colorOnError">@color/on_error</item>
         <item name="colorOnErrorContainer">@color/on_error_container</item>
 
-        <!-- Background -->
-        <item name="colorBackground">@color/background</item>
-        <item name="colorOnBackground">@color/on_background</item>
-
         <!-- Outline -->
         <item name="colorOutline">@color/outline</item>
         <item name="colorOutlineVariant">@color/outline_variant</item>
-
-        <!-- Scrim -->
-        <item name="colorScrim">@color/scrim</item>
 
         <!-- Status Bar & Navigation -->
         <item name="android:statusBarColor">@color/status_bar</item>
@@ -257,7 +250,7 @@
     </style>
 
     <!-- Dot Grid Canvas Background -->
-    <style name="Widget.Inkfolio.DotGridCanvas" parent="Widget.Material3.CardView">
+    <style name="Widget.Inkfolio.DotGridCanvas" parent="Widget.Material3.CardView.Elevated">
         <item name="cardCornerRadius">0dp</item>
         <item name="cardElevation">0dp</item>
     </style>
@@ -274,18 +267,18 @@
         <item name="chipBackgroundColor">@color/chip_filter_bg</item>
         <item name="chipStrokeColor">@color/outline_variant</item>
         <item name="chipStrokeWidth">1dp</item>
-        <item name="checkedChipBackgroundColor">@color/primary_container</item>
-        <item name="checkedChipStrokeColor">@color/primary</item>
+        <item name="android:checkedChipBackgroundColor">@color/primary_container</item>
+        <item name="android:checkedChipStrokeColor">@color/primary</item>
         <item name="android:textColor">@color/on_surface</item>
-        <item name="checkedTextColor">@color/on_primary_container</item>
+        <item name="android:checkedTextColor">@color/on_primary_container</item>
     </style>
 
     <!-- Divider -->
-    <style name="Widget.Inkfolio.Divider" parent="Widget.Material3.Divider">
+    <style name="Widget.Inkfolio.Divider">
         <item name="android:background">@color/divider</item>
     </style>
 
-    <style name="Widget.Inkfolio.Divider.Dashed" parent="Widget.Material3.Divider">
+    <style name="Widget.Inkfolio.Divider.Dashed">
         <item name="android:background">@drawable/divider_dashed</item>
         <item name="android:layout_height">2dp</item>
     </style>
