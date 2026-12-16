@@ -134,7 +134,7 @@
         android:padding="@dimen/spacing_sm"
         android:background="@color/primary"
         android:text="@string/compare_mode_on"
-        android:textColor="@color/onPrimary"
+        android:textColor="@color/on_primary"
         android:textAppearance="?attr/textAppearanceLabelSmall"
         android:visibility="gone" />
 </FrameLayout>

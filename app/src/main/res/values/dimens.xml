@@ -25,6 +25,10 @@
     <dimen name="pill_button_height">40dp</dimen>
     <dimen name="pill_button_min_width">80dp</dimen>
     <dimen name="pill_button_padding_h">16dp</dimen>
+    <dimen name="pill_corner">20dp</dimen>
+
+    <!-- Bottom Sheet -->
+    <dimen name="bottom_sheet_corner">24dp</dimen>
 
     <!-- Dividers -->
     <dimen name="divider_height">1dp</dimen>
