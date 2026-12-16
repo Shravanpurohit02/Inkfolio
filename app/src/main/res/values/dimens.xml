@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Spacing Scale (4dp base) -->
+    <dimen name="spacing_xs">4dp</dimen>
+    <dimen name="spacing_sm">8dp</dimen>
+    <dimen name="spacing_md">12dp</dimen>
+    <dimen name="spacing_lg">16dp</dimen>
+    <dimen name="spacing_xl">24dp</dimen>
+    <dimen name="spacing_xxl">32dp</dimen>
+    <dimen name="spacing_xxxl">48dp</dimen>
+
+    <!-- Component Specific -->
+    <dimen name="toolbar_height">56dp</dimen>
+    <dimen name="sidebar_width">280dp</dimen>
+    <dimen name="sidebar_width_compact">240dp</dimen>
+    <dimen name="bottom_sheet_peek">400dp</dimen>
+
+    <!-- Card Dimensions -->
+    <dimen name="project_card_width">200dp</dimen>
+    <dimen name="project_card_height">180dp</dimen>
+    <dimen name="project_card_banner_height">80dp</dimen>
+    <dimen name="project_card_corner">16dp</dimen>
+
+    <!-- Tool Pills -->
+    <dimen name="pill_button_height">40dp</dimen>
+    <dimen name="pill_button_min_width">80dp</dimen>
+    <dimen name="pill_button_padding_h">16dp</dimen>
+
+    <!-- Dividers -->
+    <dimen name="divider_height">1dp</dimen>
+    <dimen name="divider_dashed_height">2dp</dimen>
+
+    <!-- Canvas -->
+    <dimen name="canvas_dot_size">2dp</dimen>
+    <dimen name="canvas_dot_spacing">24dp</dimen>
+    <dimen name="canvas_grid_spacing">48dp</dimen>
+
+    <!-- Shadows -->
+    <dimen name="elevation_card">2dp</dimen>
+    <dimen name="elevation_card_hover">4dp</dimen>
+    <dimen name="elevation_toolbar">4dp</dimen>
+    <dimen name="elevation_bottom_sheet">8dp</dimen>
+    <dimen name="elevation_modal">16dp</dimen>
+
+    <!-- Search Overlay -->
+    <dimen name="search_overlay_min_height">400dp</dimen>
+
+    <!-- Breakpoints -->
+    <dimen name="breakpoint_mobile_max">599dp</dimen>
+    <dimen name="breakpoint_tablet_min">600dp</dimen>
+    <dimen name="breakpoint_tablet_max">839dp</dimen>
+    <dimen name="breakpoint_desktop_min">840dp</dimen>
+
+    <!-- Text Sizes -->
+    <dimen name="text_size_xs">11sp</dimen>
+    <dimen name="text_size_sm">12sp</dimen>
+    <dimen name="text_size_md">14sp</dimen>
+    <dimen name="text_size_lg">16sp</dimen>
+    <dimen name="text_size_xl">18sp</dimen>
+    <dimen name="text_size_xxl">20sp</dimen>
+    <dimen name="text_size_xxxl">24sp</dimen>
+
+    <!-- Icon Sizes -->
+    <dimen name="icon_size_sm">18dp</dimen>
+    <dimen name="icon_size_md">24dp</dimen>
+    <dimen name="icon_size_lg">28dp</dimen>
+    <dimen name="icon_size_xl">32dp</dimen>
+
+    <!-- Touch Targets -->
+    <dimen name="touch_target_min">48dp</dimen>
+</resources>

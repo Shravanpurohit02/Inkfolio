@@ -1,2 +1,116 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources></resources>
+<resources>
+    <!-- Primary Brand Colors -->
+    <color name="primary">#006D6D</color>
+    <color name="primary_variant">#004D4D</color>
+    <color name="primary_container">#E0F2F1</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="on_primary_container">#002020</color>
+
+    <!-- Secondary -->
+    <color name="secondary">#4A6B6B</color>
+    <color name="secondary_container">#E8F0F0</color>
+    <color name="on_secondary">#FFFFFF</color>
+    <color name="on_secondary_container">#1C1B1F</color>
+
+    <!-- Tertiary (Accent) -->
+    <color name="tertiary">#6B5B00</color>
+    <color name="tertiary_container">#FFF3A8</color>
+    <color name="on_tertiary">#FFFFFF</color>
+    <color name="on_tertiary_container">#211800</color>
+
+    <!-- Surface Colors -->
+    <color name="surface">#FAFAFA</color>
+    <color name="surface_variant">#F5F5F5</color>
+    <color name="surface_bright">#FFFFFF</color>
+    <color name="surface_dim">#E8E8E8</color>
+    <color name="surface_container">#F0F0F0</color>
+    <color name="surface_container_low">#F8F8F8</color>
+    <color name="surface_container_high">#E8E8E8</color>
+    <color name="surface_container_highest">#E0E0E0</color>
+    <color name="on_surface">#1C1B1F</color>
+    <color name="on_surface_variant">#49454F</color>
+
+    <!-- Outline & Borders -->
+    <color name="outline">#79747E</color>
+    <color name="outline_variant">#CAC4D0</color>
+
+    <!-- Inverse -->
+    <color name="inverse_surface">#313033</color>
+    <color name="inverse_on_surface">#F4EFF4</color>
+    <color name="inverse_primary">#A0E8E5</color>
+
+    <!-- Background -->
+    <color name="background">#FAFAFA</color>
+    <color name="on_background">#1C1B1F</color>
+
+    <!-- Error -->
+    <color name="error">#BA1A1A</color>
+    <color name="error_container">#FFDAD6</color>
+    <color name="on_error">#FFFFFF</color>
+    <color name="on_error_container">#410002</color>
+
+    <!-- Scrim -->
+    <color name="scrim">#000000</color>
+
+    <!-- Canvas / Dot Grid -->
+    <color name="canvas_bg">#F8F8F8</color>
+    <color name="dot_grid">#E0E0E0</color>
+
+    <!-- Highlight Colors (for text highlights) -->
+    <color name="highlight_yellow">#FFF3A8</color>
+    <color name="highlight_green">#A5D6A7</color>
+    <color name="highlight_blue">#90CAF9</color>
+    <color name="highlight_purple">#CE93D8</color>
+    <color name="highlight_pink">#F8BBD0</color>
+    <color name="highlight_orange">#FFCC80</color>
+
+    <!-- Search Match Highlight -->
+    <color name="search_match">#FF8A65</color>
+
+    <!-- Project Banner Colors (assigned by hash) -->
+    <color name="banner_mint">#A8E6CF</color>
+    <color name="banner_yellow">#FFD93D</color>
+    <color name="banner_periwinkle">#B8B8FF</color>
+    <color name="banner_coral">#FF8A65</color>
+    <color name="banner_lavender">#E6E6FA</color>
+    <color name="banner_sage">#BCD5BC</color>
+    <color name="banner_peach">#FFDAB9</color>
+    <color name="banner_sky">#87CEEB</color>
+
+    <!-- Sticky Note -->
+    <color name="sticky_yellow">#FFF9C4</color>
+    <color name="sticky_yellow_border">#FBC02D</color>
+
+    <!-- Toolbar / UI -->
+    <color name="toolbar_bg">#006D6D</color>
+    <color name="toolbar_text">#FFFFFF</color>
+    <color name="sidebar_bg">#006D6D</color>
+    <color name="sidebar_text">#FFFFFF</color>
+    <color name="sidebar_text_secondary">#B2DFDB</color>
+
+    <!-- Divider -->
+    <color name="divider">#E0E0E0</color>
+    <color name="divider_dashed">#BDBDBD</color>
+
+    <!-- Shadow -->
+    <color name="shadow_ambient">#1A000000</color>
+    <color name="shadow_spot">#33000000</color>
+    <color name="shadow_elevation">#1F000000</color>
+
+    <!-- Status bar / Nav bar -->
+    <color name="status_bar">#004D4D</color>
+    <color name="nav_bar">#FAFAFA</color>
+
+    <!-- Legacy color names used in code (map to new system) -->
+    <color name="screenBackgroundColor">@color/background</color>
+    <color name="screenSurfaceColor">@color/surface</color>
+    <color name="screenElevatedSurfaceColor">@color/surface_container_low</color>
+    <color name="screenBorderColor">@color/outline_variant</color>
+    <color name="screenTextColor">@color/on_surface</color>
+    <color name="screenSecondaryTextColor">@color/on_surface_variant</color>
+    <color name="screenPrimaryColor">@color/primary</color>
+    <color name="screenPrimaryTextColor">@color/on_primary</color>
+    <color name="screenAccentColor">@color/tertiary</color>
+    <color name="screenErrorColor">@color/error</color>
+</resources>

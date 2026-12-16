@@ -2207,28 +2207,28 @@ documentViewport.setInkTool(InkTool.ERASER)
     }
 
     private fun screenBackgroundColor(): Int =
-        if (isDarkUi()) Color.rgb(18, 22, 31) else Color.rgb(246, 247, 251)
+        getColor(R.color.screenBackgroundColor)
 
     private fun screenSurfaceColor(): Int =
-        if (isDarkUi()) Color.rgb(29, 35, 47) else Color.WHITE
+        getColor(R.color.screenSurfaceColor)
 
     private fun screenElevatedSurfaceColor(): Int =
-        if (isDarkUi()) Color.rgb(37, 44, 58) else Color.rgb(255, 255, 255)
+        getColor(R.color.screenElevatedSurfaceColor)
 
     private fun screenTextColor(): Int =
-        if (isDarkUi()) Color.rgb(239, 242, 249) else Color.rgb(25, 32, 46)
+        getColor(R.color.screenTextColor)
 
     private fun screenSecondaryTextColor(): Int =
-        if (isDarkUi()) Color.rgb(174, 183, 200) else Color.rgb(104, 114, 133)
+        getColor(R.color.screenSecondaryTextColor)
 
     private fun screenBorderColor(): Int =
-        if (isDarkUi()) Color.rgb(58, 67, 84) else Color.rgb(226, 230, 239)
+        getColor(R.color.screenBorderColor)
 
     private fun screenAccentColor(): Int =
-        if (isDarkUi()) Color.rgb(164, 169, 255) else Color.rgb(79, 70, 229)
+        getColor(R.color.screenAccentColor)
 
     private fun screenAccentSurfaceColor(): Int =
-        if (isDarkUi()) Color.rgb(57, 57, 100) else Color.rgb(238, 238, 255)
+        if (isDarkUi()) getColor(R.color.primary_container) else getColor(R.color.primary_container)
 
     private fun roundedSurface(
         fillColor: Int,
@@ -2261,7 +2261,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             setPadding(dp(18), dp(12), dp(18), dp(12))
             setTextColor(
                 if (primaryAction) {
-                    if (isDarkUi()) Color.rgb(22, 24, 42) else Color.WHITE
+                    getColor(R.color.screenPrimaryTextColor)
                 } else {
                     screenTextColor()
                 }

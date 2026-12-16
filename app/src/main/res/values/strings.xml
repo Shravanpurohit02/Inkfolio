@@ -1,5 +1,93 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Inkfolio</string>
 
+    <!-- Projects Overview -->
+    <string name="projects_title">Your projects</string>
+    <string name="projects_subtitle">A focused home for your projects, PDFs, and connected notes.</string>
+    <string name="projects_empty">No projects yet.\nTap "Import PDF" to start.</string>
+    <string name="projects_import_pdf">Import PDF</string>
+    <string name="projects_scan_pages">Scan pages</string>
+    <string name="projects_footer">Saved on this device · No account needed</string>
+    <string name="projects_document_count_one">%1$d document</string>
+    <string name="projects_document_count_other">%1$d documents</string>
+
+    <!-- Toolbar / Navigation -->
+    <string name="toolbar_search">Search</string>
+    <string name="toolbar_export">Export</string>
+    <string name="toolbar_projects">Projects</string>
+    <string name="toolbar_back">Back</string>
+    <string name="toolbar_done">Done</string>
+
+    <!-- Tool Switcher -->
+    <string name="tool_select">Select</string>
+    <string name="tool_pen">Pen</string>
+    <string name="tool_highlight">Highlight</string>
+    <string name="tool_eraser">Eraser</string>
+
+    <!-- Document Sidebar -->
+    <string name="sidebar_documents">DOCUMENTS</string>
+    <string name="sidebar_add_document">Add document</string>
+
+    <!-- Reading Pane -->
+    <string name="reading_page_prefix">PAGE %1$d</string>
+    <string name="reading_no_pdf">No PDF opened</string>
+
+    <!-- Canvas -->
+    <string name="canvas_empty">Drag excerpts here to build your workspace</string>
+    <string name="canvas_add_excerpt">Add excerpt</string>
+    <string name="canvas_add_note">Add note</string>
+
+    <!-- Search Overlay -->
+    <string name="search_hint">Search in document…</string>
+    <string name="search_matches_one">%1$d match</string>
+    <string name="search_matches_other">%1$d matches</string>
+    <string name="search_folded_one">%1$d page folded</string>
+    <string name="search_folded_other">%1$d pages folded</string>
+    <string name="search_no_results">No matches for "%1$s"</string>
+    <string name="search_prev">Prev</string>
+    <string name="search_next">Next</string>
+
+    <!-- Study Mode -->
+    <string name="study_title">Study Mode</string>
+    <string name="study_subtitle">Review your excerpts as flashcards.</string>
+    <string name="study_empty">No excerpts to study.\nAdd excerpts from PDF text first.</string>
+    <string name="study_flip_hint">Tap to reveal source</string>
+    <string name="study_jump_source">Jump to Source</string>
+
+    <!-- Filters -->
+    <string name="filter_title">Filter by Tags &amp; Colors</string>
+    <string name="filter_tags">Tags</string>
+    <string name="filter_colors">Colors</string>
+    <string name="filter_clear">Clear All Filters</string>
+    <string name="filter_no_tags">No tags in workspace yet</string>
+
+    <!-- Export -->
+    <string name="export_annotated_pdf">Export Annotated PDF</string>
+    <string name="export_word">Export Word Document</string>
+    <string name="export_ltproj">Export .ltproj Project</string>
+    <string name="export_complete">Export complete</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Backup, storage, and app preferences.</string>
+    <string name="settings_backup">Backup &amp; Storage</string>
+    <string name="settings_export_backup">Export backup (.dw)</string>
+    <string name="settings_import_backup">Import backup (.dw)</string>
+    <string name="settings_export_desc">Export saves your project catalog and all workspace state to a shareable .dw archive. Import replaces current data with the archive contents.</string>
+
+    <!-- Common -->
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="delete">Delete</string>
+    <string name="edit">Edit</string>
+    <string name="rename">Rename</string>
+    <string name="close">Close</string>
+    <string name="loading">Loading…</string>
+
+    <!-- Accessibility -->
+    <string name="a11y_open_project">Open project %1$s</string>
+    <string name="a11y_switch_tool">Switch to %1$s tool</string>
+    <string name="a11y_search_result">Match %1$d of %2$d on page %3$d</string>
+    <string name="a11y_study_card_front">Excerpt: %1$s</string>
+    <string name="a11y_study_card_back">Source: Page %1$d. Double tap to jump.</string>
 </resources>
