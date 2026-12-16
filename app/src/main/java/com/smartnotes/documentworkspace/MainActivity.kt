@@ -132,6 +132,7 @@ class MainActivity : Activity() {
     private lateinit var exportPdfButton: Button
     private lateinit var exportWordButton: Button
     private lateinit var exportLtprojButton: Button
+    private lateinit var compareModeButton: Button
     private lateinit var searchContainer: LinearLayout
     private lateinit var searchInput: EditText
     private lateinit var searchPrevButton: Button
@@ -346,6 +347,18 @@ class MainActivity : Activity() {
                 }
             }
 
+        compareModeButton =
+            Button(this).apply {
+                text = "🔀"
+                textSize = 20f
+                contentDescription = "Pinch-to-compare pages"
+                setOnClickListener {
+                    val enabled = documentViewport.toggleCompareMode()
+                    compareModeButton.text = if (enabled) "🔀✓" else "🔀"
+                    statusText.text = if (enabled) "Compare mode ON - pages collapsed" else "Compare mode OFF"
+                }
+            }
+
         toolbar.addView(title)
         toolbar.addView(projectsButton)
         toolbar.addView(openButton)
@@ -353,6 +366,7 @@ class MainActivity : Activity() {
         toolbar.addView(exportPdfButton)
         toolbar.addView(exportWordButton)
         toolbar.addView(exportLtprojButton)
+        toolbar.addView(compareModeButton)
 
         statusText =
             TextView(this).apply {

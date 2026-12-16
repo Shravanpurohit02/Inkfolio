@@ -77,6 +77,7 @@ class DocumentViewport(
         private const val PAGE_HORIZONTAL_PADDING_DP = 8
         private const val PAGE_LABEL_HEIGHT_DP = 28
         private const val PAGE_GAP_DP = 12
+        private const val COMPARE_MODE_GAP_DP = 2 // Minimal gap for pinch-to-compare
 
         private const val SELECTION_ALPHA = 72
         private const val SEARCH_HIGHLIGHT_ALPHA = 120
@@ -146,6 +147,9 @@ class DocumentViewport(
     private var listener: Listener? = null
 
     private var zoom = MIN_ZOOM
+
+    /** When true, pages are collapsed with minimal gap for comparing distant pages. */
+    private var compareMode = false
 
     private var contentWidth = 0f
     private var contentHeight = 0f
@@ -727,6 +731,30 @@ class DocumentViewport(
         invalidate()
     }
 
+    /**
+     * Enables or disables compare mode (pinch-to-compare).
+     * In compare mode, pages are rendered with minimal vertical gap
+     * so distant pages can be viewed side by side.
+     */
+    fun setCompareMode(enabled: Boolean) {
+        if (compareMode != enabled) {
+            compareMode = enabled
+            rebuildPageRects()
+            clampScroll()
+            invalidate()
+        }
+    }
+
+    fun isCompareMode(): Boolean = compareMode
+
+    /**
+     * Toggles compare mode.
+     */
+    fun toggleCompareMode(): Boolean {
+        setCompareMode(!compareMode)
+        return compareMode
+    }
+
     fun setPageBitmap(
         pageIndex: Int,
         bitmap: Bitmap
@@ -1015,6 +1043,13 @@ class DocumentViewport(
         if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
             selecting = false
             scaleInProgress = true
+
+            // Three-finger tap toggles compare mode
+            if (event.pointerCount == 3) {
+                toggleCompareMode()
+                invalidate()
+                return true
+            }
 
             parent.requestDisallowInterceptTouchEvent(true)
 
@@ -2159,11 +2194,10 @@ class DocumentViewport(
 
             pageRects += rect
 
+            val gapDp = if (compareMode) COMPARE_MODE_GAP_DP else PAGE_GAP_DP
             currentY +=
                 totalHeight +
-                    dp(
-                        PAGE_GAP_DP
-                    )
+                    dp(gapDp)
         }
 
         contentWidth =
