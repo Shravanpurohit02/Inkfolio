@@ -528,7 +528,9 @@ class WorkspaceView(
                 selectedText = item.excerpt?.displayText,
                 sourceAnchor = item.excerpt?.sourceAnchor,
                 noteText = item.noteText,
-                linkedExcerptId = item.linkedExcerptId
+                linkedExcerptId = item.linkedExcerptId,
+                tags = item.objectModel.tags,
+                colorTag = item.objectModel.colorTag
             )
         }
     }
@@ -556,7 +558,9 @@ class WorkspaceView(
                 projectId = persisted.projectId,
                 type = persisted.type,
                 bounds = persisted.bounds,
-                zIndex = persisted.zIndex
+                zIndex = persisted.zIndex,
+                tags = persisted.tags,
+                colorTag = persisted.colorTag
             )
 
             when (persisted.type) {

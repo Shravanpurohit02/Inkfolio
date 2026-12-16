@@ -30,7 +30,9 @@ data class PersistedWorkspaceObject(
     val selectedText: String?,
     val sourceAnchor: SourceAnchor?,
     val noteText: String?,
-    val linkedExcerptId: WorkspaceObjectId?
+    val linkedExcerptId: WorkspaceObjectId?,
+    val tags: List<String> = emptyList(),
+    val colorTag: Int = 0xFF4285F4.toInt()
 )
 
 data class PersistedWorkspaceConnection(
@@ -118,6 +120,8 @@ class WorkspacePersistence(context: Context) {
         private const val KEY_OBJECT_TYPE = "objectType"
         private const val KEY_NOTE_TEXT = "noteText"
         private const val KEY_LINKED_EXCERPT_ID = "linkedExcerptId"
+        private const val KEY_TAGS = "tags"
+        private const val KEY_COLOR_TAG = "colorTag"
 
         private const val KEY_PAGE_INDEX = "pageIndex"
         private const val KEY_START_CHARACTER = "startCharacter"
@@ -249,6 +253,11 @@ class WorkspacePersistence(context: Context) {
             objectState.linkedExcerptId?.let {
                 objectJson.put(KEY_LINKED_EXCERPT_ID, it.value)
             }
+            // Tags and color tag (new in schema version)
+            val tagsArray = JSONArray()
+            objectState.tags?.forEach { tagsArray.put(it) }
+            objectJson.put(KEY_TAGS, tagsArray)
+            objectJson.put(KEY_COLOR_TAG, objectState.colorTag)
 
             objects.put(objectJson)
         }
@@ -991,6 +1000,13 @@ class WorkspacePersistence(context: Context) {
                 "Persisted note is missing its text"
             }
 
+            // Tags and color tag (backward compatible)
+            val tags = if (objectJson.has(KEY_TAGS)) {
+                val tagsArray = objectJson.getJSONArray(KEY_TAGS)
+                (0 until tagsArray.length()).map { tagsArray.getString(it) }
+            } else emptyList<String>()
+            val colorTag = objectJson.optInt(KEY_COLOR_TAG, 0xFF4285F4.toInt())
+
             objects += PersistedWorkspaceObject(
                 objectId = objectId,
                 projectId = objectProjectId,
@@ -1000,7 +1016,9 @@ class WorkspacePersistence(context: Context) {
                 selectedText = selectedText,
                 sourceAnchor = anchor,
                 noteText = noteText,
-                linkedExcerptId = linkedExcerptId
+                linkedExcerptId = linkedExcerptId,
+                tags = tags,
+                colorTag = colorTag
             )
         }
 

@@ -164,7 +164,9 @@ data class WorkspaceObject(
     val type: WorkspaceObjectType,
     val bounds: WorkspaceBounds,
     val rotationDegrees: Double = 0.0,
-    val zIndex: Long = 0L
+    val zIndex: Long = 0L,
+    val tags: List<String> = emptyList(),
+    val colorTag: Int = 0xFF4285F4.toInt() // Default blue
 )
 
 data class Excerpt(
