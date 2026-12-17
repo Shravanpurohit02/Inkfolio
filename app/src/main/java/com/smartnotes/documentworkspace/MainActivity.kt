@@ -181,7 +181,7 @@ class MainActivity : Activity() {
     internal var currentSelection:
         SelectionResult? = null
 
-    private enum class AnnotationHistorySurface {
+    internal enum class AnnotationHistorySurface {
         DOCUMENT,
         WORKSPACE
     }
@@ -244,6 +244,7 @@ class MainActivity : Activity() {
             AppScreen.SETTINGS -> showProjectLibrary()
             AppScreen.ALL_DOCUMENTS -> showProjectLibrary()
             AppScreen.PROJECT_LIBRARY -> super.onBackPressed()
+            else -> {}
         }
     }
 
