@@ -117,7 +117,6 @@ class CanvasFragment : Fragment() {
             val button = com.google.android.material.button.MaterialButton(requireContext()).apply {
                 text = tool.label
                 setIconResource(tool.iconRes)
-                isIconStart = true
                 iconGravity = com.google.android.material.button.MaterialButton.ICON_GRAVITY_START
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -148,25 +147,15 @@ class CanvasFragment : Fragment() {
     }
 
     private fun setupZoomControls() {
-        binding.zoomOutButton.setOnClickListener { zoomOut() }
-        binding.zoomInButton.setOnClickListener { zoomIn() }
-        binding.zoomResetButton.setOnClickListener { resetZoom() }
+        binding.zoomOutButton.setOnClickListener { binding.workspaceView.zoomOut() }
+        binding.zoomInButton.setOnClickListener { binding.workspaceView.zoomIn() }
+        binding.zoomResetButton.setOnClickListener { binding.workspaceView.zoomReset() }
+        updateZoomLevel()
     }
 
-    private fun zoomIn() {
-        // Zoom in by scaling the view - we'll use a simple approach
-        // by adjusting the camera position slightly and invalidating
-        // This is a placeholder - a proper implementation would need WorkspaceView API
-        binding.workspaceView.invalidate()
-    }
-
-    private fun zoomOut() {
-        // Zoom out - placeholder
-        binding.workspaceView.invalidate()
-    }
-
-    private fun resetZoom() {
-        binding.workspaceView.resetCamera()
+    private fun updateZoomLevel() {
+        val zoom = (binding.workspaceView.getZoom() * 100).toInt()
+        binding.zoomLevelText.text = "$zoom%"
     }
 
     private fun setupFilterIndicator() {

@@ -67,6 +67,7 @@
 
     <!-- Search Match Highlight -->
     <color name="search_match">#FF8A65</color>
+    <color name="search_match_bg">#FFFF8A65</color>
 
     <!-- Project Banner Colors (assigned by hash) -->
     <color name="banner_mint">#A8E6CF</color>

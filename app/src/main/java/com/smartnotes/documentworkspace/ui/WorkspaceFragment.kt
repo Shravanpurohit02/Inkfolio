@@ -89,13 +89,13 @@ class WorkspaceFragment : Fragment() {
             canvasParams.matchConstraintDefaultWidth = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.MATCH_CONSTRAINT_SPREAD
         } else {
             // 2-pane: Reading | Canvas (1:1), no sidebar
-            params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+            params.startToStart = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
             params.endToStart = R.id.canvasContainer
             params.horizontalWeight = 1f
             params.matchConstraintDefaultWidth = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.MATCH_CONSTRAINT_SPREAD
 
             canvasParams.startToEnd = R.id.readingPaneContainer
-            canvasParams.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            canvasParams.endToEnd = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
             canvasParams.horizontalWeight = 1f
             canvasParams.matchConstraintDefaultWidth = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.MATCH_CONSTRAINT_SPREAD
         }

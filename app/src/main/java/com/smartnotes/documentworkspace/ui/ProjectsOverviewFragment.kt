@@ -122,12 +122,6 @@ class ProjectViewHolder(private val binding: ItemProjectCardBinding) :
             count
         )
         binding.projectBanner.setBackgroundColor(projectBannerColor(project.id))
-        
-        binding.root.setOnClickListener { 
-            (binding.root.context as? MainActivity)?.let { 
-                // Click handled by adapter
-            }
-        }
     }
 
     private fun projectBannerColor(projectId: String): Int {

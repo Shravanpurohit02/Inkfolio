@@ -67,6 +67,7 @@
 
     <!-- Search Match Highlight -->
     <color name="search_match">#FFB74D</color>
+    <color name="search_match_bg">#FFFFB74D</color>
 
     <!-- Project Banner Colors (Dark variants) -->
     <color name="banner_mint">#66BB6A</color>

@@ -740,6 +740,25 @@ class WorkspaceView(
         invalidate()
     }
 
+    fun getZoom(): Float = zoom
+
+    fun setZoom(newZoom: Float) {
+        zoom = newZoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        invalidate()
+    }
+
+    fun zoomIn() {
+        setZoom(zoom * 1.2f)
+    }
+
+    fun zoomOut() {
+        setZoom(zoom / 1.2f)
+    }
+
+    fun zoomReset() {
+        resetCamera()
+    }
+
     override fun onDraw(
         canvas: Canvas
     ) {

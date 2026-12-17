@@ -153,7 +153,6 @@ class ReadFragment : Fragment() {
             val button = com.google.android.material.button.MaterialButton(requireContext()).apply {
                 text = tool.label
                 setIconResource(tool.iconRes)
-                isIconStart = true
                 iconGravity = com.google.android.material.button.MaterialButton.ICON_GRAVITY_START
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,

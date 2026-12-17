@@ -127,7 +127,7 @@ class SearchFragment : Fragment() {
         }
     }
 
-    private fun updateSearchUI(results: List<SearchResult>) {
+    private fun updateSearchUI(results: List<DocumentSearchHit>) {
         if (results.isEmpty()) {
             binding.searchResultsText.text = getString(R.string.search_no_matches, binding.searchInput.text.toString())
             showEmptyState(true)
