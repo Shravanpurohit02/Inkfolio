@@ -2557,7 +2557,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                 setBackgroundColor(projectBannerColor(continueProject.id))
             }
 
-            val content = LinearLayout(this@MainActivity).apply {
+            val cardContent = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(18), dp(16), dp(18), dp(16))
                 addView(
@@ -2585,7 +2585,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
 
             continueCard.addView(banner)
-            continueCard.addView(content)
+            continueCard.addView(cardContent)
 
             val resumeButton = Button(this).apply {
                 text = "Resume"
