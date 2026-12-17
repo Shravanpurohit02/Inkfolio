@@ -167,7 +167,7 @@ class SidebarDocumentAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SidebarViewHolder {
         val view = LayoutInflater.from(parent.context)
             .inflate(R.layout.item_sidebar_document, parent, false)
-        return SidebarViewHolder(view)
+        return SidebarViewHolder(view, onItemClick)
     }
 
     override fun onBindViewHolder(holder: SidebarViewHolder, position: Int) {
@@ -203,7 +203,7 @@ class SidebarDocumentAdapter(
 /**
  * Sidebar ViewHolder
  */
-class SidebarViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+class SidebarViewHolder(view: View, private val onItemClick: (ProjectCatalogDocument) -> Unit) : RecyclerView.ViewHolder(view) {
     private val nameView: android.widget.TextView = view.findViewById(R.id.docName)
     private val indicatorView: View = view.findViewById(R.id.activeIndicator)
 
