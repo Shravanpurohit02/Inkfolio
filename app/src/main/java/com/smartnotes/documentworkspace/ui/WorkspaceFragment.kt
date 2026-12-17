@@ -137,7 +137,8 @@ class WorkspaceFragment : Fragment() {
 
     fun updateSidebarDocuments(project: ProjectCatalogProject) {
         sidebarAdapter?.submitList(project.documents)
-        binding.workspaceToolbar.title = "${activity?.getString(R.string.app_name) ?? "Inkfolio"} / ${project.name}"
+        val appName = activity?.getString(R.string.app_name) ?: "Inkfolio"
+        binding.workspaceToolbar.title = "$appName / ${project.name}"
     }
 
     fun setCurrentDocument(document: ProjectCatalogDocument) {
