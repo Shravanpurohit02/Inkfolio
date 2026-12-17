@@ -235,8 +235,28 @@ class MainActivity : AppCompatActivity() {
         isTabletDevice = ResponsiveHelper.isTablet(this)
         currentOrientation = resources.configuration.orientation
 
+        // Restore project/document state after orientation change
+        savedInstanceState?.getString("currentProjectId")?.let {
+            currentProjectId = ProjectId(it)
+        }
+        savedInstanceState?.getString("currentDocumentId")?.let {
+            currentDocumentId = DocumentId(it)
+        }
+
         buildReaderUi()
-        showProjectLibrary()
+
+        // If we restored project state, show the project documents; otherwise show library
+        if (currentProjectId != null) {
+            val project = projectCatalogPersistence.listProjects()
+                ?.firstOrNull { it.id == currentProjectId }
+            if (project != null) {
+                showProjectDocuments(project)
+            } else {
+                showProjectLibrary()
+            }
+        } else {
+            showProjectLibrary()
+        }
     }
 
     @Deprecated("Use OnBackPressedDispatcher when migrating navigation.")
@@ -282,29 +302,44 @@ class MainActivity : AppCompatActivity() {
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(10), dp(14), dp(10))
+                setPadding(dp(12), dp(8), dp(12), dp(8))
                 background = roundedSurface(
                     screenSurfaceColor(),
                     screenBorderColor(),
-                    0
+                    12
                 )
                 elevation = dp(2).toFloat()
             }
 
+        val hamburgerBtn =
+            Button(this).apply {
+                text = "☰"
+                textSize = 24f
+                gravity = Gravity.CENTER
+                contentDescription = "Open project documents"
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                setTextColor(screenSecondaryTextColor())
+                typeface = Typeface.DEFAULT
+                background = roundedSurface(
+                    screenElevatedSurfaceColor(),
+                    screenBorderColor(),
+                    20
+                )
+                elevation = dp(1).toFloat()
+                setOnClickListener {
+                    showProjectDocumentsBottomSheet()
+                }
+            }
+
         val title =
             TextView(this).apply {
-                text =
-                    "DocumentWorkspace"
-
-                textSize =
-                    24f
-
+                text = "DocumentWorkspace"
+                textSize = 18f
                 setTextColor(screenTextColor())
                 typeface = android.graphics.Typeface.create(
-                    "sans-serif",
-                    android.graphics.Typeface.BOLD
+                    "sans-serif-medium",
+                    android.graphics.Typeface.NORMAL
                 )
-
                 layoutParams =
                     LinearLayout.LayoutParams(
                         0,
@@ -313,63 +348,38 @@ class MainActivity : AppCompatActivity() {
                     )
             }
 
-        projectsButton =
-            makeChipButton("PROJECTS") {
-                showProjectLibrary()
-            }
-
         openButton =
-            makeChipButton("OPEN PDF") {
-                openPdfPicker()
+            Button(this).apply {
+                text = "OPEN PDF"
+                textSize = 13f
+                isAllCaps = false
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setTextColor(screenTextColor())
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                background = roundedSurface(
+                    screenAccentColor(),
+                    screenAccentColor(),
+                    20
+                )
+                elevation = dp(2).toFloat()
+                setOnClickListener {
+                    openPdfPicker()
+                }
             }
 
-        searchButton =
-            makeChipIconButton("🔍", "Search in document") {
-                toggleSearch()
-            }
-
-        exportPdfButton =
-            makeChipIconButton("📄", "Export annotated PDF") {
-                exportAnnotatedPdf()
-            }
-
-        exportWordButton =
-            makeChipIconButton("📝", "Export Word document") {
-                exportWordDocument()
-            }
-
-        exportLtprojButton =
-            makeChipIconButton("📦", "Export .ltproj project") {
-                exportProjectAsLtproj()
-            }
-
-        compareModeButton =
-            makeChipIconButton("🔀", "Pinch-to-compare pages") {
-                val enabled = documentViewport.toggleCompareMode()
-                compareModeButton.text = if (enabled) "🔀✓" else "🔀"
-                statusText.text = if (enabled) "Compare mode ON - pages collapsed" else "Compare mode OFF"
-            }
-
-        studyModeButton =
-            makeChipIconButton("🃏", "Study mode (flashcards)") {
-                showStudyMode()
-            }
-
-        filterButton =
-            makeChipIconButton("🏷️", "Filter by tags/colors") {
-                showFilterDialog()
-            }
-
+        toolbar.addView(hamburgerBtn)
         toolbar.addView(title)
-        toolbar.addView(projectsButton)
         toolbar.addView(openButton)
-        toolbar.addView(searchButton)
-        toolbar.addView(exportPdfButton)
-        toolbar.addView(exportWordButton)
-        toolbar.addView(exportLtprojButton)
-        toolbar.addView(compareModeButton)
-        toolbar.addView(studyModeButton)
-        toolbar.addView(filterButton)
+
+        // Initialize secondary buttons (not in toolbar, used by dialogs/handlers)
+        searchButton = Button(this)
+        exportPdfButton = Button(this)
+        exportWordButton = Button(this)
+        exportLtprojButton = Button(this)
+        compareModeButton = Button(this)
+        studyModeButton = Button(this)
+        filterButton = Button(this)
 
         statusText =
             TextView(this).apply {
@@ -1348,12 +1358,13 @@ documentViewport.setInkTool(InkTool.ERASER)
                 )
             )
         } else {
+            // Portrait: 50/50 split between PDF and workspace
             readerWorkspaceContainer.addView(
                 documentViewport,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     0,
-                    0.60f
+                    0.50f
                 )
             )
 
@@ -1362,7 +1373,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     0,
-                    0.40f
+                    0.50f
                 )
             )
         }
@@ -3503,6 +3514,158 @@ documentViewport.setInkTool(InkTool.ERASER)
             )
             showAsDropDown(filterButton, 0, dp(4))
         }
+    }
+
+    /**
+     * Shows a bottom sheet with the current project's documents so the user can
+     * switch between PDFs without leaving the reader.
+     */
+    internal fun showProjectDocumentsBottomSheet() {
+        val project = selectedCatalogProject ?: return
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+
+        // Header
+        container.addView(
+            TextView(this).apply {
+                text = project.name
+                textSize = 20f
+                typeface = android.graphics.Typeface.create(
+                    "sans-serif-medium",
+                    android.graphics.Typeface.NORMAL
+                )
+                setTextColor(screenTextColor())
+                setPadding(0, 0, 0, dp(16))
+            }
+        )
+
+        container.addView(
+            TextView(this).apply {
+                text = "${project.documents.size} documents"
+                textSize = 14f
+                setTextColor(screenSecondaryTextColor())
+                setPadding(0, 0, 0, dp(16))
+            }
+        )
+
+        // Documents list
+        if (project.documents.isEmpty()) {
+            container.addView(
+                TextView(this).apply {
+                    text = "No documents yet. Tap Open PDF to add one."
+                    textSize = 14f
+                    setTextColor(screenSecondaryTextColor())
+                    setPadding(0, 0, 0, dp(8))
+                }
+            )
+        } else {
+            project.documents.forEach { document ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = roundedSurface(
+                        screenSurfaceColor(),
+                        screenBorderColor(),
+                        12
+                    )
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                }
+
+                val docIcon = TextView(this).apply {
+                    text = "📄"
+                    textSize = 20f
+                    setPadding(0, 0, dp(12), 0)
+                }
+
+                val docName = TextView(this).apply {
+                    text = document.displayName
+                    textSize = 15f
+                    setTextColor(screenTextColor())
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                }
+
+                val docPage = TextView(this).apply {
+                    text = "${document.pageCount ?: 0} pages"
+                    textSize = 13f
+                    setTextColor(screenSecondaryTextColor())
+                    setPadding(dp(8), 0, 0, 0)
+                }
+
+                row.addView(docIcon)
+                row.addView(docName)
+                row.addView(docPage)
+
+                row.setOnClickListener {
+                    switchToDocument(document)
+                }
+
+                container.addView(row)
+
+                // Divider
+                if (document != project.documents.last()) {
+                    container.addView(
+                        View(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                1
+                            )
+                            backgroundColor = screenBorderColor()
+                            alpha = 0.3f
+                        }
+                    )
+                }
+            }
+        }
+
+        // Add PDF button
+        container.addView(
+            Button(this).apply {
+                text = "＋ Add PDF"
+                isAllCaps = false
+                textSize = 15f
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                setTextColor(screenTextColor())
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                background = roundedSurface(
+                    screenAccentColor(),
+                    screenAccentColor(),
+                    12
+                )
+                elevation = dp(2).toFloat()
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(16) }
+                setOnClickListener {
+                    openPdfPicker(ProjectId(project.id))
+                }
+            }
+        )
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setView(container)
+            .setNegativeButton("Close", null)
+            .create()
+
+        dialog.window?.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(screenSurfaceColor())
+        )
+        dialog.show()
+
+        // Make dialog full width
+        val width = resources.displayMetrics.widthPixels - dp(32)
+        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     // Filter state
@@ -6893,6 +7056,10 @@ documentViewport.setInkTool(InkTool.ERASER)
         outState: Bundle
     ) {
         saveWorkspaceState()
+
+        // Save project/document state so orientation changes don't lose the open project
+        currentProjectId?.let { outState.putString("currentProjectId", it.value) }
+        currentDocumentId?.let { outState.putString("currentDocumentId", it.value) }
 
         super.onSaveInstanceState(
             outState
