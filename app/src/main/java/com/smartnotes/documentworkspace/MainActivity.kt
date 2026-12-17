@@ -2685,12 +2685,15 @@ documentViewport.setInkTool(InkTool.ERASER)
         content.addView(
             makeScreenButton("Create project") {
                 showCreateProjectDialog()
-            }
-        )
-
-        content.addView(
-            makeScreenButton("Settings") {
-                showSettings()
+            }.apply {
+                // Outlined style instead of filled yellow
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    14
+                )
+                setTextColor(screenSecondaryTextColor())
+                elevation = 0f
             }
         )
 
@@ -2744,13 +2747,17 @@ documentViewport.setInkTool(InkTool.ERASER)
 
         val rawProjects = projects ?: emptyList()
 
+        // Exclude continueProject from grid to avoid duplication with CONTINUE WORKING card
+        val continueProjectId = continueProject?.id
+        val filteredRawProjects = rawProjects.filter { it.id != continueProjectId }
+
         val filteredProjects: List<ProjectCatalogProject> =
             when (projectFilter) {
-                ProjectFilter.ALL_PROJECTS -> rawProjects
+                ProjectFilter.ALL_PROJECTS -> filteredRawProjects
                 ProjectFilter.RECENT -> {
                     val cutoff =
                         System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000L
-                    rawProjects.filter { it.updatedAt >= cutoff }
+                    filteredRawProjects.filter { it.updatedAt >= cutoff }
                 }
             }
 
@@ -6968,7 +6975,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                setPadding(dp(16), dp(8), dp(16), dp(8))
+                setPadding(dp(16), dp(8), dp(16), dp(20))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     navHeight
