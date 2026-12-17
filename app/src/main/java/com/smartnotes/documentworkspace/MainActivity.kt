@@ -23,6 +23,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDImageXObject
+import com.tom_roush.pdfbox.pdmodel.edit.PDPageContentStream
 import android.widget.TextView
 import android.widget.PopupWindow
 import java.io.File
@@ -5004,7 +5007,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                         ?: throw IOException("Unable to read PDF: $sourceUri")
 
                     val pdfDocument = try {
-                        org.apache.pdfbox.pdmodel.PDDocument.load(inputStream)
+                        PDDocument.load(inputStream)
                     } finally {
                         inputStream.close()
                     }
@@ -5026,12 +5029,12 @@ documentViewport.setInkTool(InkTool.ERASER)
 
                             if (bitmap != null) {
                                 // Draw the bitmap onto the PDF page
-                                val image = org.apache.pdfbox.pdmodel.PDImageXObject.createFromBitmap(
+                                val image = PDImageXObject.createFromBitmap(
                                     pdfDocument, bitmap, 1.0f
                                 )
-                                val contentStream = org.apache.pdfbox.pdmodel.edit.PDPageContentStream(
+                                val contentStream = PDPageContentStream(
                                     pdfDocument, page,
-                                    org.apache.pdfbox.pdmodel.edit.PDPageContentStream.AppendMode.APPEND,
+                                    PDPageContentStream.AppendMode.APPEND,
                                     true
                                 )
                                 contentStream.drawImage(
