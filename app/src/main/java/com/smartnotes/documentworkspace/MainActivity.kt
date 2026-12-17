@@ -1903,7 +1903,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
     }
 
-    private fun updateAnnotationToolButtons() {
+    internal fun updateAnnotationToolButtons() {
         val activeTool =
             documentViewport.getInkTool()
 
@@ -2066,7 +2066,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
     }
 
-    private fun createExcerptFromSelection() {
+    internal fun createExcerptFromSelection() {
         val selection =
             currentSelection ?: return
 
@@ -2133,7 +2133,7 @@ documentViewport.setInkTool(InkTool.ERASER)
           }
       }
 
-    private fun focusExcerptSource(
+    internal fun focusExcerptSource(
         excerpt: Excerpt
     ) {
         val documentId =
@@ -2236,14 +2236,6 @@ documentViewport.setInkTool(InkTool.ERASER)
         // Workspace visual changed - could trigger UI updates
     }
 
-    internal fun focusExcerptSource(excerpt: Excerpt) {
-        focusExcerptSourceInternal(excerpt)
-    }
-
-    internal fun createExcerptFromSelection() {
-        createExcerptFromSelectionInternal()
-    }
-
     internal fun addNoteToWorkspace() {
         val projectId = currentProjectId ?: return
         val bounds = WorkspaceBounds(
@@ -2255,10 +2247,6 @@ documentViewport.setInkTool(InkTool.ERASER)
         workspaceView.addNote(projectId, "", bounds)
     }
 
-    internal fun showFilterDialog() {
-        showFilterDialogInternal()
-    }
-
     internal fun clearWorkspace() {
         workspaceView.clearObjects()
         workspaceView.clearStrokes()
@@ -2266,227 +2254,8 @@ documentViewport.setInkTool(InkTool.ERASER)
         saveWorkspaceState()
     }
 
-    internal fun updateAnnotationToolButtons() {
-        updateAnnotationToolButtonsInternal()
-    }
-
     internal fun updateCompareModeButton(enabled: Boolean) {
         compareModeButton.text = if (enabled) "🔀✓" else "🔀"
-    }
-
-    // Private implementations renamed to avoid conflict
-    private fun focusExcerptSourceInternal(excerpt: Excerpt) {
-        val documentId = currentDocumentId
-        if (documentId == null || excerpt.sourceAnchor.documentId != documentId) return
-
-        val anchor = excerpt.sourceAnchor
-        val pageText = pageTexts.getOrNull(anchor.pageIndex)
-        if (pageText == null) return
-
-        if (anchor.range.endCharacter > pageText.text.length) return
-
-        val actualText = pageText.text.substring(anchor.range.startCharacter, anchor.range.endCharacter)
-        if (actualText != anchor.selectedText) return
-
-        documentViewport.focusSelection(
-            pageIndex = anchor.pageIndex,
-            startCharacter = anchor.range.startCharacter,
-            endCharacter = anchor.range.endCharacter
-        )
-
-        android.util.Log.i(
-            "DocumentWorkspace",
-            "EXCERPT_SOURCE_RESTORED " +
-                "documentId=${documentId.value} " +
-                "page=${anchor.pageIndex} " +
-                "start=${anchor.range.startCharacter} " +
-                "end=${anchor.range.endCharacter}"
-        )
-    }
-
-    private fun createExcerptFromSelectionInternal() {
-        val selection = currentSelection ?: return
-        val documentId = currentDocumentId ?: return
-        val projectId = currentProjectId ?: return
-
-        val pageText = pageTexts.getOrNull(selection.pageIndex) ?: return
-
-        try {
-            val sourceAnchor = SourceAnchorFactory.create(
-                documentId = documentId,
-                pageText = pageText,
-                selection = selection
-            )
-
-            val excerpt = Excerpt(
-                objectId = WorkspaceObjectId.new(),
-                sourceAnchor = sourceAnchor,
-                displayText = selection.selectedText
-            )
-
-            workspaceView.addExcerpt(projectId = projectId, excerpt = excerpt)
-            saveWorkspaceState()
-
-            android.util.Log.i(
-                "DocumentWorkspace",
-                "EXCERPT_CREATED " +
-                    "objectId=${excerpt.objectId.value} " +
-                    "documentId=${documentId.value} " +
-                    "page=${sourceAnchor.pageIndex} " +
-                    "start=${sourceAnchor.range.startCharacter} " +
-                    "end=${sourceAnchor.range.endCharacter}"
-            )
-        } catch (error: Throwable) {
-            android.util.Log.e("DocumentWorkspace", "EXCERPT_CREATION_FAILED", error)
-            statusText.text = "Unable to create excerpt: ${error.message ?: error.javaClass.simpleName}"
-        }
-    }
-
-    private fun showFilterDialogInternal() {
-        val currentTags = workspaceView.exportPersistenceState()
-            .flatMap { it.tags }
-            .distinct()
-            .sorted()
-
-        val currentColors = workspaceView.exportPersistenceState()
-            .map { it.colorTag }
-            .filter { it != 0 }
-            .distinct()
-            .sorted()
-
-        val selectedTags = mutableSetOf<String>()
-        val selectedColor = mutableStateOf(0)
-
-        val dialogView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(16), dp(24), dp(16))
-        }
-
-        // Tags section
-        if (currentTags.isNotEmpty()) {
-            dialogView.addView(TextView(this).apply {
-                text = getString(R.string.filter_tags)
-                textSize = 16f
-                setTextColor(screenTextColor())
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                setPadding(0, 0, 0, dp(8))
-            })
-
-            val tagContainer = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 0, 0, dp(16))
-            }
-
-            currentTags.forEach { tag ->
-                val chip = com.google.android.material.chip.Chip(this@MainActivity).apply {
-                    text = tag
-                    isCheckable = true
-                    setOnCheckedChangeListener { _, isChecked ->
-                        if (isChecked) selectedTags.add(tag) else selectedTags.remove(tag)
-                    }
-                }
-                tagContainer.addView(chip)
-                LinearLayout.LayoutParams(chip.layoutParams).apply {
-                    setMargins(0, 0, dp(8), 0)
-                }
-            }
-
-            val tagScroll = HorizontalScrollView(this).apply {
-                addView(tagContainer)
-            }
-            dialogView.addView(tagScroll)
-        } else {
-            dialogView.addView(TextView(this).apply {
-                text = getString(R.string.filter_no_tags)
-                textSize = 14f
-                setTextColor(screenSecondaryTextColor())
-                setPadding(0, 0, 0, dp(16))
-            })
-        }
-
-        // Colors section
-        if (currentColors.isNotEmpty()) {
-            dialogView.addView(TextView(this).apply {
-                text = getString(R.string.filter_colors)
-                textSize = 16f
-                setTextColor(screenTextColor())
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                setPadding(0, dp(16), 0, dp(8))
-            })
-
-            val colorContainer = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 0, 0, dp(16))
-            }
-
-            currentColors.forEach { color ->
-                val colorView = View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                    setBackgroundColor(color)
-                    LinearLayout.LayoutParams(layoutParams).apply {
-                        setMargins(0, 0, dp(8), 0)
-                    }
-                    setOnClickListener {
-                        selectedColor.value = color
-                    }
-                }
-                colorContainer.addView(colorView)
-            }
-
-            dialogView.addView(colorContainer)
-        }
-
-        // Buttons
-        val buttonRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setPadding(0, dp(16), 0, 0)
-        }
-
-        val clearButton = Button(this).apply {
-            text = getString(R.string.filter_clear)
-            isAllCaps = false
-            setOnClickListener {
-                selectedTags.clear()
-                selectedColor.value = 0
-            }
-        }
-
-        val applyButton = Button(this).apply {
-            text = getString(R.string.apply)
-            isAllCaps = false
-            setOnClickListener {
-                val tags = selectedTags
-                val color = selectedColor.value
-                workspaceView.setFilter(tags, color)
-            }
-        }
-
-        buttonRow.addView(clearButton)
-        buttonRow.addView(applyButton)
-        dialogView.addView(buttonRow)
-
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.filter_title))
-            .setView(dialogView)
-            .setNegativeButton(getString(R.string.cancel)) { _, _ -> }
-            .show()
-    }
-
-    private fun updateAnnotationToolButtonsInternal() {
-        val activeTool = documentViewport.getInkTool()
-
-        val selectActive = !linkMode && activeTool == null
-        val penActive = !linkMode && activeTool == InkTool.PEN
-        val highlightActive = !linkMode && activeTool == InkTool.HIGHLIGHTER
-        val eraserActive = !linkMode && activeTool == InkTool.ERASER
-        val linkActive = linkMode
-
-        applyToolSelectionState(selectToolButton, selectActive)
-        applyToolSelectionState(penToolButton, penActive)
-        applyToolSelectionState(highlightToolButton, highlightActive)
-        applyToolSelectionState(eraserToolButton, eraserActive)
-        applyToolSelectionState(linkToolButton, linkActive)
     }
 
     private fun isDarkUi(): Boolean {
@@ -3527,7 +3296,7 @@ documentViewport.setInkTool(InkTool.ERASER)
     /**
      * Shows a dialog to filter workspace objects by tags and colors.
      */
-    private fun showFilterDialog() {
+    internal fun showFilterDialog() {
         val items = workspaceView.exportPersistenceState()
         val allTags = items.flatMap { it.tags }.distinct().sorted()
 
