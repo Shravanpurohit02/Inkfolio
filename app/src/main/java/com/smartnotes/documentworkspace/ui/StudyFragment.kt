@@ -13,7 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import com.smartnotes.documentworkspace.MainActivity
 import com.smartnotes.documentworkspace.R
 import com.smartnotes.documentworkspace.databinding.FragmentStudyBinding
-import com.smartnotes.documentworkspace.workspace.PersistedWorkspaceObject
+import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceObject
 import com.smartnotes.core.model.WorkspaceObjectType
 import kotlinx.coroutines.launch
 

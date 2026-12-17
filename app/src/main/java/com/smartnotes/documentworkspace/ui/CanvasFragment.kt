@@ -69,7 +69,7 @@ class CanvasFragment : Fragment() {
             R.id.action_export_word -> activity?.exportWordDocument()
             R.id.action_export_ltproj -> activity?.exportProjectAsLtproj()
             R.id.action_filter -> activity?.showFilterDialog()
-            R.id.action_reset_zoom -> resetZoom()
+            R.id.action_reset_zoom -> binding.workspaceView.zoomReset()
             R.id.action_clear_workspace -> activity?.clearWorkspace()
             else -> return super.onOptionsItemSelected(item)
         }
@@ -114,7 +114,11 @@ class CanvasFragment : Fragment() {
         container.removeAllViews()
 
         tools.forEach { tool ->
-            val button = com.google.android.material.button.MaterialButton(requireContext()).apply {
+            val styledContext = androidx.appcompat.view.ContextThemeWrapper(
+                requireContext(),
+                com.google.android.material.R.style.Widget_Material3_Button_OutlinedButton
+            )
+            val button = com.google.android.material.button.MaterialButton(styledContext, null, 0).apply {
                 text = tool.label
                 setIconResource(tool.iconRes)
                 iconGravity = com.google.android.material.button.MaterialButton.ICON_GRAVITY_START
@@ -122,7 +126,6 @@ class CanvasFragment : Fragment() {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { setMargins(dp(4), 0, dp(4), 0) }
-                style = com.google.android.material.R.style.Widget_Material3_Button_OutlinedButton
                 setOnClickListener {
                     if (tool.inkTool == null) {
                         binding.workspaceView.setInkTool(null)

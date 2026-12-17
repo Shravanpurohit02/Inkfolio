@@ -95,10 +95,7 @@ class ProjectsOverviewFragment : Fragment() {
         val activity = activity as? MainActivity
         activity?.run {
             if (project.documents.isNotEmpty()) {
-                val doc = project.documents[0]
-                val projectId = com.smartnotes.core.model.ProjectId(project.id)
-                val documentId = com.smartnotes.core.model.DocumentId(doc.documentId)
-                openPdf(projectId, documentId, doc.sourceUri, doc.displayName)
+                showProjectDocuments(project)
             }
         }
     }
@@ -139,7 +136,7 @@ class ProjectViewHolder(private val binding: ItemProjectCardBinding) :
         for (c in projectId.toCharArray()) {
             hash = 31 * hash + c.toInt()
         }
-        return colors[hash.absoluteValue % colors.size]
+        return colors[Math.abs(hash) % colors.size]
     }
 }
 

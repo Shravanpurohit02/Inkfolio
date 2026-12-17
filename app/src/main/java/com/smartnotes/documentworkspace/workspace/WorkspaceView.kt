@@ -675,6 +675,32 @@ class WorkspaceView(
         invalidate()
     }
 
+    fun addNote(
+        projectId: ProjectId,
+        text: String,
+        bounds: WorkspaceBounds
+    ) {
+        require(text.isNotBlank())
+
+        val objectModel = WorkspaceObject(
+            id = WorkspaceObjectId.new(),
+            projectId = projectId,
+            type = WorkspaceObjectType.NOTE,
+            bounds = bounds,
+            zIndex = nextZIndex()
+        )
+
+        items += WorkspaceItem(
+            objectModel = objectModel,
+            noteText = text
+        )
+        sortedItemsCache = null
+
+        selectedObjectId = objectModel.id
+
+        invalidate()
+    }
+
     fun sourceAnchorForObject(
         objectId: WorkspaceObjectId
     ): SourceAnchor? {
@@ -730,6 +756,15 @@ class WorkspaceView(
         selectedObjectId = null
         activeItem = null
         gestureMode = GestureMode.NONE
+        invalidate()
+    }
+
+    fun clearStrokes() {
+        workspaceStrokes.clear()
+        strokePathCache.clear()
+        activeWorkspaceStroke = null
+        selectedAnnotationId = null
+        clearAnnotationHistory()
         invalidate()
     }
 

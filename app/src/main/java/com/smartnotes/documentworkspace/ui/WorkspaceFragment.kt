@@ -6,7 +6,6 @@ import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageButton
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -64,44 +63,6 @@ class WorkspaceFragment : Fragment() {
         val showSidebar = isLandscape || isTablet
         binding.sidebarContainer.visibility = if (showSidebar) View.VISIBLE else View.GONE
         binding.btnHamburger.visibility = if (showSidebar) View.GONE else View.VISIBLE
-
-        // Update constraint layout weights
-        updateLayoutConstraints(showSidebar)
-    }
-
-    private fun updateLayoutConstraints(showSidebar: Boolean) {
-        val readingPane = binding.readingPaneContainer
-        val canvasContainer = binding.canvasContainer
-        val sidebar = binding.sidebarContainer
-
-        val params = readingPane.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
-        val canvasParams = canvasContainer.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
-
-        if (showSidebar) {
-            // 3-pane: Sidebar | Reading | Canvas (1:1:1)
-            params.startToEnd = R.id.sidebarContainer
-            params.endToStart = R.id.canvasContainer
-            params.horizontalWeight = 1f
-            params.matchConstraintDefaultWidth = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.MATCH_CONSTRAINT_SPREAD
-
-            canvasParams.startToEnd = R.id.readingPaneContainer
-            canvasParams.horizontalWeight = 1f
-            canvasParams.matchConstraintDefaultWidth = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.MATCH_CONSTRAINT_SPREAD
-        } else {
-            // 2-pane: Reading | Canvas (1:1), no sidebar
-            params.startToStart = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
-            params.endToStart = R.id.canvasContainer
-            params.horizontalWeight = 1f
-            params.matchConstraintDefaultWidth = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.MATCH_CONSTRAINT_SPREAD
-
-            canvasParams.startToEnd = R.id.readingPaneContainer
-            canvasParams.endToEnd = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
-            canvasParams.horizontalWeight = 1f
-            canvasParams.matchConstraintDefaultWidth = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.MATCH_CONSTRAINT_SPREAD
-        }
-
-        readingPane.requestLayout()
-        canvasContainer.requestLayout()
     }
 
     private fun setupToolbar() {
@@ -126,11 +87,11 @@ class WorkspaceFragment : Fragment() {
         binding.bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {
                 R.id.nav_read -> {
-                    // Show reading pane focus
+                    // Navigation handled by NavController
                     true
                 }
                 R.id.nav_canvas -> {
-                    // Show canvas focus
+                    // Navigation handled by NavController
                     true
                 }
                 R.id.nav_search -> {
@@ -252,9 +213,7 @@ class SidebarViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         indicatorView.visibility = if (isSelected) View.VISIBLE else View.INVISIBLE
         
         view.setOnClickListener {
-            (view.context as? androidx.appcompat.app.AppCompatActivity)?.supportFragmentManager
-                ?.findFragmentById(R.id.workspaceFragment) as? WorkspaceFragment
-                ?.sidebarAdapter?.onItemClick?.invoke(document)
+            onItemClick(document)
         }
     }
 }

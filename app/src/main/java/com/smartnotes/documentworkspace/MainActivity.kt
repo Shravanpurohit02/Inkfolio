@@ -3095,7 +3095,7 @@ documentViewport.setInkTool(InkTool.ERASER)
     /**
      * Shows Study Mode - flashcards from workspace excerpts.
      */
-    private fun showStudyMode() {
+    internal fun showStudyMode() {
         if (::workspaceRoot.isInitialized && currentScreen == AppScreen.WORKSPACE) {
             saveWorkspaceState()
         }
@@ -3291,6 +3291,25 @@ documentViewport.setInkTool(InkTool.ERASER)
         )
 
         setContentView(root)
+    }
+
+    /**
+     * Returns to the workspace screen for the current project/document.
+     */
+    internal fun showWorkspace() {
+        if (currentProjectId != null && currentDocumentId != null) {
+            showProjectDocuments(currentProjectId!!, currentDocumentId!!)
+        } else {
+            showProjectLibrary()
+        }
+    }
+
+    /**
+     * Switches to a different document in the current project.
+     */
+    internal fun switchToDocument(document: com.smartnotes.documentworkspace.persistence.ProjectCatalogDocument) {
+        val project = selectedCatalogProject ?: return
+        openCatalogDocument(project, document)
     }
 
     /**
@@ -3822,7 +3841,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
     }
 
-    private fun showProjectDocuments(
+    internal fun showProjectDocuments(
         project: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject
     ) {
         if (::workspaceRoot.isInitialized && currentScreen == AppScreen.WORKSPACE) {
@@ -4265,7 +4284,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             .show()
     }
 
-    private fun openCatalogDocument(
+    internal fun openCatalogDocument(
         project: com.smartnotes.documentworkspace.persistence.ProjectCatalogProject,
         document: com.smartnotes.documentworkspace.persistence.ProjectCatalogDocument
     ) {
@@ -4303,7 +4322,7 @@ documentViewport.setInkTool(InkTool.ERASER)
         )
     }
 
-    private fun openPdfPicker(
+    internal fun openPdfPicker(
         targetProjectId: ProjectId? = null
     ) {
         // Save the current document before opening the picker. Canceling
@@ -4339,7 +4358,7 @@ documentViewport.setInkTool(InkTool.ERASER)
         )
     }
 
-    private fun toggleSearch() {
+    internal fun toggleSearch() {
         if (searchContainer.visibility == View.VISIBLE) {
             closeSearch()
         } else {
@@ -4723,7 +4742,7 @@ documentViewport.setInkTool(InkTool.ERASER)
      * The archive contains the PDF document plus an Entities.json sidecar with
      * workspace ink strokes, connections (links), and workspace page metadata.
      */
-    private fun exportProjectAsLtproj() {
+    internal fun exportProjectAsLtproj() {
         val projectId = currentProjectId ?: run {
             statusText.text = "No project is open."
             return
@@ -4952,7 +4971,7 @@ documentViewport.setInkTool(InkTool.ERASER)
      * Exports the currently open document with annotations (highlights, ink, notes)
      * as a new annotated PDF file.
      */
-    private fun exportAnnotatedPdf() {
+    internal fun exportAnnotatedPdf() {
         val projectId = currentProjectId ?: run {
             statusText.text = "No project is open."
             return
@@ -5246,7 +5265,7 @@ documentViewport.setInkTool(InkTool.ERASER)
     /**
      * Exports the workspace content (excerpts, notes) as a Word (.docx) document.
      */
-    private fun exportWordDocument() {
+    internal fun exportWordDocument() {
         val projectId = currentProjectId ?: run {
             statusText.text = "No project is open."
             return

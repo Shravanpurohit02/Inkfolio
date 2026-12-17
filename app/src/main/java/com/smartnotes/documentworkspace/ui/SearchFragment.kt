@@ -91,7 +91,7 @@ class SearchFragment : Fragment() {
     private fun setupRecyclerView() {
         adapter = SearchResultAdapter { result ->
             // Navigate to the document page with the search result
-            activity?.focusSearchResult(result)
+            (activity as? MainActivity)?.focusSearchResult(result)
         }
         binding.searchResultsRecycler.apply {
             layoutManager = LinearLayoutManager(requireContext())
@@ -183,7 +183,7 @@ class SearchResultAdapter(
         private val highlightView: android.view.View = view.findViewById(R.id.resultHighlight)
 
         fun bind(result: DocumentSearchHit) {
-            pageText.text = "${view.context.getString(R.string.search_result_page)} ${result.pageIndex + 1}"
+            pageText.text = "${itemView.context.getString(R.string.search_result_page)} ${result.pageIndex + 1}"
             
             // Show the matched text
             contextText.text = result.text
@@ -192,13 +192,13 @@ class SearchResultAdapter(
             val spannable = android.text.SpannableString(result.text)
             spannable.setSpan(
                 android.text.style.BackgroundColorSpan(
-                    view.context.getColor(R.color.search_match_bg)
+                    itemView.context.getColor(R.color.search_match_bg)
                 ),
                 0, result.text.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
             )
             contextText.text = spannable
 
-            view.setOnClickListener { onItemClick(result) }
+            itemView.setOnClickListener { onItemClick(result) }
         }
     }
 }

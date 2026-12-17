@@ -150,7 +150,12 @@ class ReadFragment : Fragment() {
         container.removeAllViews()
 
         tools.forEach { tool ->
-            val button = com.google.android.material.button.MaterialButton(requireContext()).apply {
+            val context = com.google.android.material.button.MaterialButton(requireContext()).context
+            val styledContext = androidx.appcompat.view.ContextThemeWrapper(
+                context, 
+                com.google.android.material.R.style.Widget_Material3_Button_OutlinedButton
+            )
+            val button = com.google.android.material.button.MaterialButton(styledContext, null, 0).apply {
                 text = tool.label
                 setIconResource(tool.iconRes)
                 iconGravity = com.google.android.material.button.MaterialButton.ICON_GRAVITY_START
@@ -158,7 +163,6 @@ class ReadFragment : Fragment() {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { setMargins(dp(4), 0, dp(4), 0) }
-                style = com.google.android.material.R.style.Widget_Material3_Button_OutlinedButton
                 setOnClickListener {
                     if (tool.inkTool == null) {
                         binding.documentViewport.setInkTool(null)
@@ -207,7 +211,7 @@ class ReadFragment : Fragment() {
 
     fun hideSearchOverlay() {
         binding.searchOverlay.visibility = View.GONE
-        binding.searchInput.text.clear()
+        binding.searchInput.setText("")
         binding.documentViewport.clearSearchHighlight()
         val imm = requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
         imm.hideSoftInputFromWindow(binding.searchInput.windowToken, 0)
@@ -280,7 +284,7 @@ class ReadFragment : Fragment() {
 
     private fun closeSearch() {
         binding.searchOverlay.visibility = View.GONE
-        binding.searchInput.text.clear()
+        binding.searchInput.setText("")
         binding.documentViewport.clearSearchHighlight()
         activity?.searchResults?.clear()
         activity?.searchCurrentIndex = -1
