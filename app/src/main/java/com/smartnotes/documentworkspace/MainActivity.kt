@@ -1,7 +1,7 @@
 package com.smartnotes.documentworkspace
 
 import android.content.res.ColorStateList
-import android.app.Activity
+import androidx.appcompat.app.AppCompatActivity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
@@ -43,6 +43,7 @@ import com.smartnotes.core.model.WorkspaceBounds
 import com.smartnotes.core.model.WorkspaceConnection
 import com.smartnotes.core.model.WorkspaceConnectionEndpoint
 import com.smartnotes.core.model.WorkspaceObjectId
+import com.smartnotes.core.model.WorkspaceObjectType
 import com.smartnotes.document.api.DocumentHandle
 import com.smartnotes.document.api.DocumentSource
 import com.smartnotes.document.api.RenderViewport
@@ -75,7 +76,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MainActivity : Activity() {
+class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val OPEN_DOCUMENT_REQUEST_CODE = 1001
