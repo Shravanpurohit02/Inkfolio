@@ -2831,33 +2831,6 @@ documentViewport.setInkTool(InkTool.ERASER)
                     addView(content)
                 }
 
-                    topRow.addView(folderMark)
-                    topRow.addView(
-                        details,
-                        LinearLayout.LayoutParams(
-                            0,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            1f
-                        )
-                    )
-                    topRow.addView(
-                        TextView(this@MainActivity).apply {
-                            text = "⋮"
-                            textSize = 26f
-                            gravity = Gravity.CENTER
-                            setTextColor(screenSecondaryTextColor())
-                            contentDescription = "Actions for ${project.name}"
-                            isClickable = true
-                            isFocusable = true
-                            setPadding(dp(12), dp(4), dp(4), dp(4))
-                            setOnClickListener {
-                                showProjectActions(project)
-                            }
-                        }
-                    )
-                    addView(topRow)
-                }
-
                 content.addView(
                     projectCard,
                     LinearLayout.LayoutParams(
