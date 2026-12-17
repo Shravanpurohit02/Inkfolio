@@ -153,7 +153,7 @@ class WorkspaceFragment : Fragment() {
  * Sidebar Document Adapter
  */
 class SidebarDocumentAdapter(
-    private val onItemClick: (ProjectCatalogDocument) -> Unit
+    val onItemClick: (ProjectCatalogDocument) -> Unit
 ) : RecyclerView.Adapter<SidebarViewHolder>() {
 
     private var documents: List<ProjectCatalogDocument> = emptyList()
@@ -207,7 +207,7 @@ class SidebarViewHolder(view: View, private val onItemClick: (ProjectCatalogDocu
         val isSelected = indicatorView.tag == document.documentId
         indicatorView.visibility = if (isSelected) View.VISIBLE else View.INVISIBLE
 
-        view.setOnClickListener {
+        itemView.setOnClickListener {
             onItemClick(document)
         }
     }

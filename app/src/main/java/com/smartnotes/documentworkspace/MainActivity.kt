@@ -2797,7 +2797,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                     }
 
                     // Colored Banner (deterministic from project ID)
-                    val banner = View(this).apply {
+                    val banner = View(this@MainActivity).apply {
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             dp(80)
@@ -2805,7 +2805,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                         setBackgroundColor(projectBannerColor(project.id))
                     }
 
-                    val content = LinearLayout(this).apply {
+                    val content = LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(dp(16), dp(14), dp(16), dp(14))
                         addView(
@@ -3115,8 +3115,8 @@ documentViewport.setInkTool(InkTool.ERASER)
             val flashcardParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
-                1f
-            ).apply { gravity = Gravity.CENTER }
+                Gravity.CENTER
+            )
             flashcardContainer.layoutParams = flashcardParams
 
             var currentCardIndex = 0
@@ -4368,7 +4368,7 @@ documentViewport.setInkTool(InkTool.ERASER)
     private fun closeSearch() {
         searchContainer.visibility = View.GONE
         searchInput.setText("")
-        searchResults.clear()
+        searchResults = emptyList()
         searchCurrentIndex = -1
         searchQuery = ""
         searchResultsText.text = ""
@@ -4379,7 +4379,7 @@ documentViewport.setInkTool(InkTool.ERASER)
 
     private fun performSearch(query: String) {
         if (query.isBlank() || documentHandle == null) {
-            searchResults.clear()
+            searchResults = emptyList()
             searchCurrentIndex = -1
             searchResultsText.text = "No results"
             return
@@ -5004,7 +5004,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                         ?: throw IOException("Unable to read PDF: $sourceUri")
 
                     val pdfDocument = try {
-                        com.tom_roush.pdfbox.pdmodel.PDDocument.load(inputStream)
+                        org.apache.pdfbox.pdmodel.PDDocument.load(inputStream)
                     } finally {
                         inputStream.close()
                     }
@@ -5026,12 +5026,12 @@ documentViewport.setInkTool(InkTool.ERASER)
 
                             if (bitmap != null) {
                                 // Draw the bitmap onto the PDF page
-                                val image = com.tom_roush.pdfbox.pdmodel.PDImageXObject.createFromBitmap(
+                                val image = org.apache.pdfbox.pdmodel.PDImageXObject.createFromBitmap(
                                     pdfDocument, bitmap, 1.0f
                                 )
-                                val contentStream = com.tom_roush.pdfbox.pdmodel.edit.PDPageContentStream(
+                                val contentStream = org.apache.pdfbox.pdmodel.edit.PDPageContentStream(
                                     pdfDocument, page,
-                                    com.tom_roush.pdfbox.pdmodel.edit.PDPageContentStream.AppendMode.APPEND,
+                                    org.apache.pdfbox.pdmodel.edit.PDPageContentStream.AppendMode.APPEND,
                                     true
                                 )
                                 contentStream.drawImage(
@@ -5103,7 +5103,7 @@ documentViewport.setInkTool(InkTool.ERASER)
      * Renders a page with all annotations (highlights, ink strokes, text notes)
      * as a bitmap that can be drawn onto a PDF page.
      */
-    private fun renderPageWithAnnotations(
+    private suspend fun renderPageWithAnnotations(
         pageIndex: Int,
         pageWidth: Float,
         pageHeight: Float
@@ -5289,7 +5289,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                     val exportFile = File(exportsDir, "$safeName-$timestamp.docx")
 
                     // Build Word document using Apache POI style XML
-                    buildWordDocument(exportFile, projectId, documentId)
+                    buildWordDocument(exportFile, projectId, documentId, displayName)
 
                     exportFile
                 }
@@ -5347,7 +5347,8 @@ documentViewport.setInkTool(InkTool.ERASER)
     private fun buildWordDocument(
         exportFile: File,
         projectId: ProjectId,
-        documentId: DocumentId
+        documentId: DocumentId,
+        displayName: String
     ) {
         // Create a minimal .docx using Java's built-in XML (no external dependency)
         // .docx is a ZIP archive with specific structure
@@ -5396,7 +5397,7 @@ documentViewport.setInkTool(InkTool.ERASER)
         <w:p>
             <w:r>
                 <w:rPr><w:b/><w:sz w:val="32"/></w:rPr>
-                <w:t>Excerpts and Notes from ${displayName?.escapeXml() ?: "Document"}</w:t>
+                <w:t>Excerpts and Notes from ${displayName.escapeXml()}</w:t>
             </w:r>
         </w:p>
         <w:p><w:r><w:t/></w:r></w:p>
@@ -5445,6 +5446,9 @@ documentViewport.setInkTool(InkTool.ERASER)
         </w:p>
         <w:p><w:r><w:t/></w:r></w:p>
 """)
+                    }
+                    else -> {
+                        // IMAGE, GROUP, or other types - skip in Word export
                     }
                 }
             }

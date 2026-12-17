@@ -286,7 +286,7 @@ class ReadFragment : Fragment() {
         binding.searchOverlay.visibility = View.GONE
         binding.searchInput.setText("")
         binding.documentViewport.clearSearchHighlight()
-        activity?.searchResults?.clear()
+        (activity as? com.smartnotes.documentworkspace.MainActivity)?.searchResults = emptyList()
         activity?.searchCurrentIndex = -1
         activity?.searchQuery = ""
     }
