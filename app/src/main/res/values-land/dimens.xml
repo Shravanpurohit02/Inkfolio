@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Landscape: narrower sidebar since screen is wider but shorter -->
+    <dimen name="sidebar_width">240dp</dimen>
+    <dimen name="toolbar_chip_height">44dp</dimen>
+    <dimen name="toolbar_chip_padding_horizontal">18dp</dimen>
+
+    <!-- Landscape: annotation toolbar in single row -->
+    <dimen name="annotation_button_size">44dp</dimen>
+
+    <!-- Landscape: project grid more columns -->
+    <dimen name="project_grid_spacing">14dp</dimen>
+</resources>

@@ -1,6 +1,7 @@
 package com.smartnotes.documentworkspace
 
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import androidx.appcompat.app.AppCompatActivity
 import android.app.AlertDialog
 import android.content.Intent
@@ -25,6 +26,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.PopupWindow
+import com.smartnotes.documentworkspace.ui.ResponsiveHelper
 import java.io.File
 import java.io.IOException
 import org.json.JSONObject
@@ -214,6 +216,11 @@ class MainActivity : AppCompatActivity() {
     internal var currentDisplayName:
         String? = null
 
+    // Responsive UI state
+    private var currentOrientation: Int = Configuration.ORIENTATION_PORTRAIT
+    private var isTabletDevice: Boolean = false
+    private var screenWidthDp: Float = 0f
+
     override fun onCreate(
         savedInstanceState: Bundle?
     ) {
@@ -221,6 +228,11 @@ class MainActivity : AppCompatActivity() {
 
         // Install crash logger before anything else so startup crashes are captured.
         CrashLogger.install(this)
+
+        // Initialize responsive UI state
+        screenWidthDp = ResponsiveHelper.widthDp(this)
+        isTabletDevice = ResponsiveHelper.isTablet(this)
+        currentOrientation = resources.configuration.orientation
 
         buildReaderUi()
         showProjectLibrary()
@@ -301,93 +313,64 @@ class MainActivity : AppCompatActivity() {
             }
 
         projectsButton =
-            Button(this).apply {
-                text = "PROJECTS"
-                setOnClickListener {
-                    showProjectLibrary()
-                }
+            makeChipButton("PROJECTS") {
+                showProjectLibrary()
             }
 
         openButton =
-            Button(this).apply {
-                text =
-                    "OPEN PDF"
-
-                setOnClickListener {
-                    openPdfPicker()
-                }
+            makeChipButton("OPEN PDF") {
+                openPdfPicker()
             }
 
         searchButton =
-            Button(this).apply {
-                text = "🔍"
-                textSize = 20f
-                contentDescription = "Search in document"
-                setOnClickListener {
-                    toggleSearch()
-                }
+            makeChipIconButton("🔍") {
+                toggleSearch()
+            } {
+                "Search in document"
             }
 
         exportPdfButton =
-            Button(this).apply {
-                text = "📄"
-                textSize = 20f
-                contentDescription = "Export annotated PDF"
-                setOnClickListener {
-                    exportAnnotatedPdf()
-                }
+            makeChipIconButton("📄") {
+                exportAnnotatedPdf()
+            } {
+                "Export annotated PDF"
             }
 
         exportWordButton =
-            Button(this).apply {
-                text = "📝"
-                textSize = 20f
-                contentDescription = "Export Word document"
-                setOnClickListener {
-                    exportWordDocument()
-                }
+            makeChipIconButton("📝") {
+                exportWordDocument()
+            } {
+                "Export Word document"
             }
 
         exportLtprojButton =
-            Button(this).apply {
-                text = "📦"
-                textSize = 20f
-                contentDescription = "Export .ltproj project"
-                setOnClickListener {
-                    exportProjectAsLtproj()
-                }
+            makeChipIconButton("📦") {
+                exportProjectAsLtproj()
+            } {
+                "Export .ltproj project"
             }
 
         compareModeButton =
-            Button(this).apply {
-                text = "🔀"
-                textSize = 20f
-                contentDescription = "Pinch-to-compare pages"
-                setOnClickListener {
-                    val enabled = documentViewport.toggleCompareMode()
-                    compareModeButton.text = if (enabled) "🔀✓" else "🔀"
-                    statusText.text = if (enabled) "Compare mode ON - pages collapsed" else "Compare mode OFF"
-                }
+            makeChipIconButton("🔀") {
+                val enabled = documentViewport.toggleCompareMode()
+                compareModeButton.text = if (enabled) "🔀✓" else "🔀"
+                statusText.text = if (enabled) "Compare mode ON - pages collapsed" else "Compare mode OFF"
+            } {
+                "Pinch-to-compare pages"
             }
 
         studyModeButton =
-            Button(this).apply {
-                text = "🃏"
-                textSize = 20f
-                contentDescription = "Study mode (flashcards)"
-                setOnClickListener {
-                    showStudyMode()
-                }
+            makeChipIconButton("🃏") {
+                showStudyMode()
+            } {
+                "Study mode (flashcards)"
             }
 
         filterButton =
-            Button(this).apply {
-                text = "🏷️"
-                textSize = 20f
-                contentDescription = "Filter by tags/colors"
-                setOnClickListener {
-                    showFilterDialog()
-                }
+            makeChipIconButton("🏷️") {
+                showFilterDialog()
+            } {
+                "Filter by tags/colors"
             }
 
         toolbar.addView(title)
@@ -2376,6 +2359,54 @@ documentViewport.setInkTool(InkTool.ERASER)
         }
     }
 
+    private fun makeChipButton(
+        label: String,
+        onClick: () -> Unit,
+        isPrimary: Boolean = false
+    ): Button {
+        return Button(this).apply {
+            text = label
+            textSize = 14f
+            isAllCaps = true
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setTextColor(
+                if (isPrimary) screenTextColor() else screenSecondaryTextColor()
+            )
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            background = roundedSurface(
+                if (isPrimary) screenAccentColor() else screenElevatedSurfaceColor(),
+                if (isPrimary) screenAccentColor() else screenBorderColor(),
+                22
+            )
+            elevation = dp(2).toFloat()
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun makeChipIconButton(
+        iconText: String,
+        onClick: () -> Unit,
+        description: String
+    ): Button {
+        return Button(this).apply {
+            text = iconText
+            textSize = 18f
+            gravity = Gravity.CENTER
+            contentDescription = description
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setTextColor(screenSecondaryTextColor())
+            typeface = Typeface.DEFAULT
+            background = roundedSurface(
+                screenElevatedSurfaceColor(),
+                screenBorderColor(),
+                22
+            )
+            elevation = dp(1).toFloat()
+            setOnClickListener { onClick() }
+        }
+    }
+
     private fun makeScreenText(
         value: String,
         sizeSp: Float = 16f
@@ -2782,73 +2813,96 @@ documentViewport.setInkTool(InkTool.ERASER)
                 }
             )
         } else {
-            displayProjects.forEach { project ->
-                val projectCard = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = roundedSurface(
-                        screenSurfaceColor(),
-                        screenBorderColor(),
-                        16
-                    )
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener {
-                        showProjectDocuments(project)
-                    }
+            val gridColumns = ResponsiveHelper.projectGridColumns(screenWidthDp)
+            val gridSpacing = dp(12)
 
-                    // Colored Banner (deterministic from project ID)
-                    val banner = View(this@MainActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            dp(80)
-                        )
-                        setBackgroundColor(projectBannerColor(project.id))
-                    }
-
-                    val content = LinearLayout(this@MainActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(dp(16), dp(14), dp(16), dp(14))
-                        addView(
-                            TextView(this@MainActivity).apply {
-                                text = project.name
-                                textSize = 16f
-                                setTextColor(screenTextColor())
-                                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                                maxLines = 2
-                                ellipsize = android.text.TextUtils.TruncateAt.END
-                            }
-                        )
-
-                        val pdfCount = project.documents.size
-                        val pdfLabel = getString(
-                            if (pdfCount == 1) R.string.projects_document_count_one else R.string.projects_document_count_other,
-                            pdfCount
-                        )
-                        val meta = "$pdfLabel · ${formatRelativeEditedTime(project.updatedAt)} · Canvas workspace"
-                        addView(
-                            TextView(this@MainActivity).apply {
-                                text = meta
-                                textSize = 13f
-                                setTextColor(screenSecondaryTextColor())
-                                setPadding(0, dp(6), 0, dp(12))
-                            }
-                        )
-                    }
-
-                    addView(banner)
-                    addView(content)
-                }
-
-                content.addView(
-                    projectCard,
-                    LinearLayout.LayoutParams(
+            displayProjects.chunked(gridColumns).forEach { row ->
+                val rowContainer = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    weightSum = gridColumns.toFloat()
+                    layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        topMargin = dp(5)
-                        bottomMargin = dp(5)
+                        topMargin = gridSpacing
+                        bottomMargin = gridSpacing
                     }
-                )
+                }
+
+                row.forEach { project ->
+                    val projectCard = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = roundedSurface(
+                            screenSurfaceColor(),
+                            screenBorderColor(),
+                            16
+                        )
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            showProjectDocuments(project)
+                        }
+
+                        // Colored Banner (deterministic from project ID)
+                        val banner = View(this@MainActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                dp(80)
+                            )
+                            setBackgroundColor(projectBannerColor(project.id))
+                        }
+
+                        val content = LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(16), dp(14), dp(16), dp(14))
+                            addView(
+                                TextView(this@MainActivity).apply {
+                                    text = project.name
+                                    textSize = 16f
+                                    setTextColor(screenTextColor())
+                                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                                    maxLines = 2
+                                    ellipsize = android.text.TextUtils.TruncateAt.END
+                                }
+                            )
+
+                            val pdfCount = project.documents.size
+                            val pdfLabel = getString(
+                                if (pdfCount == 1) R.string.projects_document_count_one else R.string.projects_document_count_other,
+                                pdfCount
+                            )
+                            val meta = "$pdfLabel · ${formatRelativeEditedTime(project.updatedAt)} · Canvas workspace"
+                            addView(
+                                TextView(this@MainActivity).apply {
+                                    text = meta
+                                    textSize = 13f
+                                    setTextColor(screenSecondaryTextColor())
+                                    setPadding(0, dp(6), 0, dp(12))
+                                }
+                            )
+                        }
+
+                        addView(banner)
+                        addView(content)
+                    }
+
+                    val margin = if (row.indexOf(project) == 0) 0 else gridSpacing
+                    rowContainer.addView(
+                        projectCard,
+                        LinearLayout.LayoutParams(
+                            0,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            1f
+                        ).apply {
+                            leftMargin = margin
+                            rightMargin = gridSpacing
+                            topMargin = 0
+                            bottomMargin = 0
+                        }
+                    )
+                }
+
+                content.addView(rowContainer)
             }
         }
 
@@ -6755,17 +6809,26 @@ documentViewport.setInkTool(InkTool.ERASER)
         current: AppScreen,
         onTabSelected: (AppScreen) -> Unit
     ): LinearLayout {
+        val navHeight = if (isTabletDevice) dp(64) else dp(56)
+        val iconSize = if (isTabletDevice) 24f else 20f
+        val labelSize = if (isTabletDevice) 13f else 11f
+        val tabPadding = if (isTabletDevice) dp(14) else dp(10)
+
         val nav =
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                setPadding(dp(10), dp(6), dp(10), dp(6))
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    navHeight
+                )
                 background = roundedSurface(
                     screenSurfaceColor(),
                     screenBorderColor(),
-                    0
+                    28
                 )
-                elevation = dp(4).toFloat()
+                elevation = dp(6).toFloat()
             }
 
         val tabs =
@@ -6782,7 +6845,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                 LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                    setPadding(tabPadding, dp(6), tabPadding, dp(6))
                 }
 
             val icon =
@@ -6795,7 +6858,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                             else -> ""
                         }
 
-                    textSize = 20f
+                    textSize = iconSize
                     setTextColor(
                         if (selected) screenAccentColor()
                         else screenSecondaryTextColor()
@@ -6805,7 +6868,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             val labelView =
                 TextView(this).apply {
                     text = label
-                    textSize = 11f
+                    textSize = labelSize
                     setTextColor(
                         if (selected) screenAccentColor()
                         else screenSecondaryTextColor()

@@ -56,14 +56,20 @@ class WorkspaceFragment : Fragment() {
     }
 
     private fun setupResponsiveLayout() {
-        val config = resources.configuration
-        isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
-        isTablet = resources.getBoolean(R.bool.is_tablet) || (widthDp >= 600)
+        isLandscape = ResponsiveHelper.isLandscape(requireContext())
+        isTablet = ResponsiveHelper.isTablet(requireContext())
 
         val showSidebar = isLandscape || isTablet
         binding.sidebarContainer.visibility = if (showSidebar) View.VISIBLE else View.GONE
         binding.btnHamburger.visibility = if (showSidebar) View.GONE else View.VISIBLE
+
+        // Adjust bottom nav height based on device class
+        val navHeight = if (isTablet) 64 else 56
+        binding.bottomNav.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            navHeight
+        )
+        binding.bottomNav.setPadding(0, if (isTablet) 12 else 8, 0, if (isTablet) 12 else 8)
     }
 
     private fun setupToolbar() {
