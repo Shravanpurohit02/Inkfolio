@@ -5,8 +5,12 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PointF
+import android.graphics.RectF
 import android.net.Uri
 import androidx.core.content.FileProvider
 import android.os.Bundle
@@ -22,6 +26,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.PopupWindow
 import java.io.File
+import java.io.IOException
 import org.json.JSONObject
 import com.smartnotes.core.model.AnnotationSpace
 import com.smartnotes.core.model.ConnectionId
@@ -30,9 +35,11 @@ import com.smartnotes.core.model.DocumentId
 import com.smartnotes.core.model.Excerpt
 import com.smartnotes.core.model.InkTool
 import com.smartnotes.core.model.ProjectId
+import com.smartnotes.core.model.SourceAnchor
 import com.smartnotes.core.model.Stroke
 import com.smartnotes.core.model.StrokeId
 import com.smartnotes.core.model.StrokePoint
+import com.smartnotes.core.model.WorkspaceBounds
 import com.smartnotes.core.model.WorkspaceConnection
 import com.smartnotes.core.model.WorkspaceConnectionEndpoint
 import com.smartnotes.core.model.WorkspaceObjectId
@@ -2319,7 +2326,7 @@ documentViewport.setInkTool(InkTool.ERASER)
         for (c in projectId.toCharArray()) {
             hash = 31 * hash + c.toInt()
         }
-        return colors[hash.absoluteValue % colors.size]
+        return colors[Math.abs(hash) % colors.size]
     }
 
     private fun makeScreenButton(
@@ -3272,7 +3279,12 @@ documentViewport.setInkTool(InkTool.ERASER)
      */
     internal fun showWorkspace() {
         if (currentProjectId != null && currentDocumentId != null) {
-            showProjectDocuments(currentProjectId!!, currentDocumentId!!)
+            val project = projectCatalogPersistence.listProjects()?.firstOrNull { it.id == currentProjectId }
+            if (project != null) {
+                showProjectDocuments(project)
+            } else {
+                showProjectLibrary()
+            }
         } else {
             showProjectLibrary()
         }
