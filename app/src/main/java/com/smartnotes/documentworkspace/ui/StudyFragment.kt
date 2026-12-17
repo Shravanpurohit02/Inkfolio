@@ -99,7 +99,7 @@ class StudyFragment : Fragment() {
         )
 
         binding.flashcardContainer.addView(emptyView)
-        binding.studyCounter.text = "0 / 0"
+        binding.studyCounter.text = getString(R.string.study_counter, 0, 0)
         binding.prevCardButton.isEnabled = false
         binding.nextCardButton.isEnabled = false
         binding.flipCardButton.isEnabled = false
@@ -204,7 +204,7 @@ class StudyFragment : Fragment() {
     }
 
     private fun updateCounter() {
-        binding.studyCounter.text = "${currentCardIndex + 1} / ${excerpts.size}"
+        binding.studyCounter.text = getString(R.string.study_counter, currentCardIndex + 1, excerpts.size)
     }
 
     private fun updateNavigationButtons() {

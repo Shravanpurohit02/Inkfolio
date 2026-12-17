@@ -103,6 +103,7 @@
     <string name="zoom_in">Zoom in</string>
     <string name="zoom_out">Zoom out</string>
     <string name="zoom_reset">Reset zoom</string>
+    <string name="zoom_percent">%1$d%%</string>
 
     <!-- Filter -->
     <string name="filter_active">Filter active</string>
@@ -118,6 +119,7 @@
     <string name="study_prev">‹ Previous</string>
     <string name="study_flip">Flip</string>
     <string name="study_next">Next ›</string>
+    <string name="study_counter">%1$d / %2$d</string>
     <string name="back_to_workspace">‹ Back to workspace</string>
 
     <!-- Menu Actions -->

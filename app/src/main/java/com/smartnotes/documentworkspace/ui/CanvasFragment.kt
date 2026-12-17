@@ -155,7 +155,7 @@ class CanvasFragment : Fragment() {
 
     private fun updateZoomLevel() {
         val zoom = (binding.workspaceView.getZoom() * 100).toInt()
-        binding.zoomLevelText.text = "$zoom%"
+        binding.zoomLevelText.text = getString(R.string.zoom_percent, zoom)
     }
 
     private fun setupFilterIndicator() {
