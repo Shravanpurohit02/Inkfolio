@@ -7,6 +7,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
+import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
@@ -66,36 +67,31 @@ class WorkspaceFragment : Fragment() {
     }
 
     private fun setupToolbar() {
-        val activity = activity as? MainActivity
+        val activity = activity as? AppCompatActivity
         activity?.setSupportActionBar(binding.workspaceToolbar)
         binding.workspaceToolbar.setNavigationOnClickListener {
             activity?.onBackPressed()
         }
 
-        // Hamburger click
         binding.btnHamburger.setOnClickListener {
             showSidebarBottomSheet()
         }
-
-        // Toolbar title will be set by MainActivity when loading PDF
     }
 
     private fun setupBottomNav() {
         navController = (childFragmentManager.findFragmentById(R.id.navHostFragment) as? NavHostFragment)?.navController
-        
+
         binding.bottomNav.setupWithNavController(navController!!)
         binding.bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {
                 R.id.nav_read -> {
-                    // Navigation handled by NavController
                     true
                 }
                 R.id.nav_canvas -> {
-                    // Navigation handled by NavController
                     true
                 }
                 R.id.nav_search -> {
-                    activity?.let { (it as MainActivity).toggleSearch() }
+                    (activity as? MainActivity)?.toggleSearch()
                     true
                 }
                 R.id.nav_study -> {
@@ -123,7 +119,6 @@ class WorkspaceFragment : Fragment() {
 
     private fun observeOrientationChanges() {
         // Orientation changes are handled by Activity recreation
-        // We just need to ensure proper state restoration
     }
 
     private fun showSidebarBottomSheet() {
@@ -211,7 +206,7 @@ class SidebarViewHolder(view: View, private val onItemClick: (ProjectCatalogDocu
         nameView.text = document.displayName
         val isSelected = indicatorView.tag == document.documentId
         indicatorView.visibility = if (isSelected) View.VISIBLE else View.INVISIBLE
-        
+
         view.setOnClickListener {
             onItemClick(document)
         }
