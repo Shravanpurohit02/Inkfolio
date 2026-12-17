@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
+import android.graphics.Typeface
 import android.graphics.RectF
 import android.net.Uri
 import androidx.core.content.FileProvider
@@ -323,54 +324,40 @@ class MainActivity : AppCompatActivity() {
             }
 
         searchButton =
-            makeChipIconButton("🔍") {
+            makeChipIconButton("🔍", "Search in document") {
                 toggleSearch()
-            } {
-                "Search in document"
             }
 
         exportPdfButton =
-            makeChipIconButton("📄") {
+            makeChipIconButton("📄", "Export annotated PDF") {
                 exportAnnotatedPdf()
-            } {
-                "Export annotated PDF"
             }
 
         exportWordButton =
-            makeChipIconButton("📝") {
+            makeChipIconButton("📝", "Export Word document") {
                 exportWordDocument()
-            } {
-                "Export Word document"
             }
 
         exportLtprojButton =
-            makeChipIconButton("📦") {
+            makeChipIconButton("📦", "Export .ltproj project") {
                 exportProjectAsLtproj()
-            } {
-                "Export .ltproj project"
             }
 
         compareModeButton =
-            makeChipIconButton("🔀") {
+            makeChipIconButton("🔀", "Pinch-to-compare pages") {
                 val enabled = documentViewport.toggleCompareMode()
                 compareModeButton.text = if (enabled) "🔀✓" else "🔀"
                 statusText.text = if (enabled) "Compare mode ON - pages collapsed" else "Compare mode OFF"
-            } {
-                "Pinch-to-compare pages"
             }
 
         studyModeButton =
-            makeChipIconButton("🃏") {
+            makeChipIconButton("🃏", "Study mode (flashcards)") {
                 showStudyMode()
-            } {
-                "Study mode (flashcards)"
             }
 
         filterButton =
-            makeChipIconButton("🏷️") {
+            makeChipIconButton("🏷️", "Filter by tags/colors") {
                 showFilterDialog()
-            } {
-                "Filter by tags/colors"
             }
 
         toolbar.addView(title)
@@ -2361,8 +2348,8 @@ documentViewport.setInkTool(InkTool.ERASER)
 
     private fun makeChipButton(
         label: String,
-        onClick: () -> Unit,
-        isPrimary: Boolean = false
+        isPrimary: Boolean = false,
+        onClick: () -> Unit
     ): Button {
         return Button(this).apply {
             text = label
@@ -2386,8 +2373,8 @@ documentViewport.setInkTool(InkTool.ERASER)
 
     private fun makeChipIconButton(
         iconText: String,
-        onClick: () -> Unit,
-        description: String
+        description: String,
+        onClick: () -> Unit
     ): Button {
         return Button(this).apply {
             text = iconText
