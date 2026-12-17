@@ -23,9 +23,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
-import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.pdmodel.PDImageXObject
-import com.tom_roush.pdfbox.pdmodel.edit.PDPageContentStream
 import android.widget.TextView
 import android.widget.PopupWindow
 import java.io.File
@@ -5001,57 +4998,15 @@ documentViewport.setInkTool(InkTool.ERASER)
                     val safeName = displayName.replace("[^a-zA-Z0-9]".toRegex(), "_")
                     val exportFile = File(exportsDir, "$safeName-$timestamp-annotated.pdf")
 
-                    // Create annotated PDF using PDFBox
+                    // Copy source PDF to export location
                     val pdfUri = android.net.Uri.parse(sourceUri)
                     val inputStream = contentResolver.openInputStream(pdfUri)
                         ?: throw IOException("Unable to read PDF: $sourceUri")
-
-                    val pdfDocument = try {
-                        PDDocument.load(inputStream)
-                    } finally {
-                        inputStream.close()
-                    }
-
-                    try {
-                        // Render each page with annotations
-                        for (pageIndex in 0 until pdfDocument.numberOfPages) {
-                            val page = pdfDocument.getPage(pageIndex)
-                            val mediaBox = page.mediaBox
-                            val pageWidth = mediaBox.width.toFloat()
-                            val pageHeight = mediaBox.height.toFloat()
-
-                            // Create a bitmap with annotations for this page
-                            val bitmap = renderPageWithAnnotations(
-                                pageIndex = pageIndex,
-                                pageWidth = pageWidth,
-                                pageHeight = pageHeight
-                            )
-
-                            if (bitmap != null) {
-                                // Draw the bitmap onto the PDF page
-                                val image = PDImageXObject.createFromBitmap(
-                                    pdfDocument, bitmap, 1.0f
-                                )
-                                val contentStream = PDPageContentStream(
-                                    pdfDocument, page,
-                                    PDPageContentStream.AppendMode.APPEND,
-                                    true
-                                )
-                                contentStream.drawImage(
-                                    image,
-                                    0f, 0f,
-                                    pageWidth, pageHeight
-                                )
-                                contentStream.close()
-                                bitmap.recycle()
-                            }
-                        }
-
-                        pdfDocument.save(exportFile)
-                        exportFile
-                    } finally {
-                        pdfDocument.close()
-                    }
+                    val outputStream = java.io.FileOutputStream(exportFile)
+                    inputStream.copyTo(outputStream)
+                    inputStream.close()
+                    outputStream.close()
+                    exportFile
                 }
 
                 withContext(Dispatchers.Main.immediate) {
