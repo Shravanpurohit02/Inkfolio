@@ -2557,11 +2557,11 @@ documentViewport.setInkTool(InkTool.ERASER)
                 setBackgroundColor(projectBannerColor(continueProject.id))
             }
 
-            val content = LinearLayout(this).apply {
+            val content = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(18), dp(16), dp(18), dp(16))
                 addView(
-                    TextView(this).apply {
+                    TextView(this@MainActivity).apply {
                         text = continueProject.name
                         textSize = 20f
                         setTextColor(screenTextColor())
@@ -2575,7 +2575,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                 val pdfLabel = if (pdfCount == 1) "1 PDF" else "$pdfCount PDFs"
                 val meta = "$pdfLabel · ${formatRelativeEditedTime(continueProject.updatedAt)} · Canvas workspace"
                 addView(
-                    TextView(this).apply {
+                    TextView(this@MainActivity).apply {
                         text = meta
                         textSize = 13f
                         setTextColor(screenSecondaryTextColor())
@@ -3146,7 +3146,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                     // Front: Question/Excerpt text
                     card.addView(
                         TextView(this@MainActivity).apply {
-                            text = item.excerpt?.displayText ?: ""
+                            text = item.selectedText ?: ""
                             textSize = 20f
                             setTextColor(screenTextColor())
                             gravity = Gravity.CENTER
@@ -3164,7 +3164,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                     )
                 } else {
                     // Back: Source info + jump button
-                    val anchor = item.excerpt?.sourceAnchor
+                    val anchor = item.sourceAnchor
                     val pageNum = anchor?.pageIndex?.plus(1) ?: 0
 
                     card.addView(
@@ -3280,7 +3280,7 @@ documentViewport.setInkTool(InkTool.ERASER)
      */
     internal fun showWorkspace() {
         if (currentProjectId != null && currentDocumentId != null) {
-            val project = projectCatalogPersistence.listProjects()?.firstOrNull { it.id == currentProjectId }
+            val project = projectCatalogPersistence.listProjects()?.firstOrNull { it.id == currentProjectId?.value }
             if (project != null) {
                 showProjectDocuments(project)
             } else {
@@ -3436,6 +3436,10 @@ documentViewport.setInkTool(InkTool.ERASER)
                 text = "Clear All Filters"
                 isAllCaps = false
                 setPadding(dp(16), dp(12), dp(16), dp(12))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(24), 0, 0) }
                 setOnClickListener {
                     tagFilterSet.clear()
                     colorFilter = 0
@@ -3443,10 +3447,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                     statusText.text = "Filters cleared"
                 }
             }
-        ).also { it.layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(0, dp(24), 0, 0) } }
+        )
 
         val popup = PopupWindow(
             container,
@@ -4360,18 +4361,18 @@ documentViewport.setInkTool(InkTool.ERASER)
         }
         searchContainer.visibility = View.VISIBLE
         searchInput.requestFocus()
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
         imm.showSoftInput(searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
     }
 
     private fun closeSearch() {
         searchContainer.visibility = View.GONE
-        searchInput.text.clear()
+        searchInput.setText("")
         searchResults.clear()
         searchCurrentIndex = -1
         searchQuery = ""
         searchResultsText.text = ""
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
         imm.hideSoftInputFromWindow(searchInput.windowToken, 0)
         documentViewport.clearSearchHighlight()
     }
