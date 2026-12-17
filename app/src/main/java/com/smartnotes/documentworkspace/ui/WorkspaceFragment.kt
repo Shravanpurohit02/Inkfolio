@@ -57,8 +57,8 @@ class WorkspaceFragment : Fragment() {
     private fun setupResponsiveLayout() {
         val config = resources.configuration
         isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-        isTablet = resources.getBoolean(R.bool.is_tablet) || 
-            (resources.displayMetrics.widthDp >= 600)
+        val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        isTablet = resources.getBoolean(R.bool.is_tablet) || (widthDp >= 600)
 
         val showSidebar = isLandscape || isTablet
         binding.sidebarContainer.visibility = if (showSidebar) View.VISIBLE else View.GONE

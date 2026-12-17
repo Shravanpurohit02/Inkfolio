@@ -116,9 +116,9 @@ class StudyFragment : Fragment() {
 
     private fun renderCard() {
         val item = excerpts[currentCardIndex]
-        val anchor = item.excerpt?.sourceAnchor
+        val anchor = item.sourceAnchor
         val pageNum = anchor?.pageIndex?.plus(1) ?: 0
-        val displayText = item.excerpt?.displayText ?: ""
+        val displayText = item.selectedText ?: ""
 
         val card = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL

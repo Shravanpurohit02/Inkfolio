@@ -24,7 +24,7 @@ import com.smartnotes.documentworkspace.databinding.FragmentReadBinding
 import com.smartnotes.documentworkspace.reader.DocumentViewport
 import com.smartnotes.documentworkspace.reader.DocumentViewport.Page
 import com.smartnotes.documentworkspace.reader.DocumentViewport.Listener
-import com.smartnotes.documentworkspace.reader.DocumentViewport.SelectionResult
+import com.smartnotes.document.selection.SelectionResult
 import com.smartnotes.document.api.DocumentSearchHit
 import com.smartnotes.core.model.InkTool
 import com.smartnotes.core.model.SourceAnchor
