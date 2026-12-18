@@ -248,7 +248,7 @@ class MainActivity : AppCompatActivity() {
         // If we restored project state, show the project documents; otherwise show library
         if (currentProjectId != null) {
             val project = projectCatalogPersistence.listProjects()
-                ?.firstOrNull { it.id == currentProjectId }
+                ?.firstOrNull { it.id == currentProjectId?.value }
             if (project != null) {
                 showProjectDocuments(project)
             } else {
@@ -3602,16 +3602,8 @@ documentViewport.setInkTool(InkTool.ERASER)
                     )
                 }
 
-                val docPage = TextView(this).apply {
-                    text = "${document.pageCount ?: 0} pages"
-                    textSize = 13f
-                    setTextColor(screenSecondaryTextColor())
-                    setPadding(dp(8), 0, 0, 0)
-                }
-
                 row.addView(docIcon)
                 row.addView(docName)
-                row.addView(docPage)
 
                 row.setOnClickListener {
                     switchToDocument(document)
@@ -3627,7 +3619,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 1
                             )
-                            backgroundColor = screenBorderColor()
+                            setBackgroundColor(screenBorderColor())
                             alpha = 0.3f
                         }
                     )
