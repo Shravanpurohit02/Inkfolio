@@ -795,7 +795,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                     android.graphics.Typeface.NORMAL
                 )
 
-                setPadding(dp(8), dp(4), dp(8), dp(4))
+                setPadding(dp(10), dp(6), dp(10), dp(6))
             }
 
         pageControlRow.addView(pageIndicator)
@@ -814,10 +814,10 @@ documentViewport.setInkTool(InkTool.ERASER)
 
                 setHintTextColor(screenSecondaryTextColor())
 
-                setPadding(dp(8), dp(4), dp(8), dp(4))
+                setPadding(dp(10), dp(6), dp(10), dp(6))
 
                 background = roundedSurface(
-                    screenElevatedSurfaceColor(),
+                    screenSurfaceColor(),
                     screenBorderColor(),
                     10
                 )
@@ -846,13 +846,11 @@ documentViewport.setInkTool(InkTool.ERASER)
                 isAllCaps = false
 
                 textSize =
-                    13f
+                    14f
 
-                setPadding(dp(14), dp(6), dp(14), dp(6))
+                setPadding(dp(16), dp(8), dp(16), dp(8))
 
-                setTextColor(
-                    if (isDarkUi()) Color.rgb(22, 24, 42) else Color.WHITE
-                )
+                setTextColor(screenSecondaryTextColor())
 
                 typeface = android.graphics.Typeface.create(
                     "sans-serif-medium",
@@ -860,10 +858,11 @@ documentViewport.setInkTool(InkTool.ERASER)
                 )
 
                 background = roundedSurface(
-                    screenAccentColor(),
-                    screenAccentColor(),
+                    screenSurfaceColor(),
+                    screenBorderColor(),
                     10
                 )
+                elevation = 0f
 
                 setOnClickListener {
                     val input =
@@ -962,10 +961,10 @@ documentViewport.setInkTool(InkTool.ERASER)
                     Gravity.CENTER
 
                 setPadding(
-                    dp(8),
-                    dp(5),
-                    dp(8),
-                    dp(5)
+                    dp(10),
+                    dp(6),
+                    dp(10),
+                    dp(6)
                 )
 
                 background = roundedSurface(
@@ -975,102 +974,55 @@ documentViewport.setInkTool(InkTool.ERASER)
                 )
 
                 elevation =
-                    dp(8).toFloat()
-
-                addView(
-                    addExcerptButton,
-                    LinearLayout.LayoutParams(
-                        dp(44),
-                        dp(44)
-                    )
-                )
-
-                addView(
-                    selectToolButton,
-                    LinearLayout.LayoutParams(
-                        dp(44),
-                        dp(44)
-                    )
-                )
-
-                addView(
-                    penToolButton,
-                    LinearLayout.LayoutParams(
-                        dp(44),
-                        dp(44)
-                    )
-                )
-
-                addView(
-                    highlightToolButton,
-                    LinearLayout.LayoutParams(
-                        dp(44),
-                        dp(44)
-                    )
-                )
-
-                addView(
-                    eraserToolButton,
-                    LinearLayout.LayoutParams(
-                        dp(44),
-                        dp(44)
-                    )
-                )
-
-                addView(
-                    undoButton,
-                    LinearLayout.LayoutParams(
-                        dp(44),
-                        dp(44)
-                    )
-                )
-
-                addView(
-                    redoButton,
-                    LinearLayout.LayoutParams(
-                        dp(44),
-                        dp(44)
-                    )
-                )
-
-                addView(
-                    linkToolButton,
-                    LinearLayout.LayoutParams(
-                        dp(44),
-                        dp(44)
-                    )
-                )
-
-                addView(
-                    deleteLinkButton,
-                    LinearLayout.LayoutParams(
-                        dp(44),
-                        dp(44)
-                    )
-                )
-
-                addView(
-                    inkColorSwatch,
-                    LinearLayout.LayoutParams(
-                        dp(36),
-                        dp(36)
-                    ).apply {
-                        leftMargin = dp(6)
-                        rightMargin = dp(6)
-                    }
-                )
-
-                addView(
-                    inkWidthButton,
-                    LinearLayout.LayoutParams(
-                        dp(36),
-                        dp(36)
-                    ).apply {
-                        leftMargin = dp(6)
-                        rightMargin = dp(6)
-                    }
-                )
+                    dp(6).toFloat()
             }
+
+        val annotationButtons = listOf(
+            addExcerptButton to "Add to Workspace",
+            selectToolButton to "Select",
+            penToolButton to "Pen",
+            highlightToolButton to "Highlight",
+            eraserToolButton to "Eraser",
+            undoButton to "Undo",
+            redoButton to "Redo",
+            linkToolButton to "Link",
+            deleteLinkButton to "Delete Link"
+        )
+
+        annotationButtons.forEachIndexed { index, (button, label) ->
+            actionRow.addView(
+                button,
+                LinearLayout.LayoutParams(
+                    dp(44),
+                    dp(44)
+                ).apply {
+                    if (index > 0) leftMargin = dp(6)
+                    if (index < annotationButtons.size - 1) rightMargin = dp(6)
+                }
+            )
+        }
+
+        actionRow.addView(
+            inkColorSwatch,
+            LinearLayout.LayoutParams(
+                dp(36),
+                dp(36)
+            ).apply {
+                leftMargin = dp(6)
+                rightMargin = dp(6)
+            }
+        )
+
+        actionRow.addView(
+            inkWidthButton,
+            LinearLayout.LayoutParams(
+                dp(36),
+                dp(36)
+            ).apply {
+                leftMargin = dp(6)
+                rightMargin = dp(6)
+            }
+        )
 
         connectionOverlay.setListener(
             object :
@@ -1286,7 +1238,7 @@ documentViewport.setInkTool(InkTool.ERASER)
         val workspaceLabel =
             TextView(this).apply {
                 text =
-                    "WORKSPACE"
+                    "WORKSPACE  •  TAP TO SWITCH"
 
                 textSize =
                     13f
@@ -1294,16 +1246,23 @@ documentViewport.setInkTool(InkTool.ERASER)
                 setTextColor(screenSecondaryTextColor())
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 letterSpacing = 0.08f
+                gravity = Gravity.CENTER
 
                 setPadding(
-                    dp(12),
-                    dp(6),
-                    dp(12),
-                    dp(6)
+                    dp(16),
+                    dp(10),
+                    dp(16),
+                    dp(10)
                 )
+
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    22
+                )
+                elevation = dp(2).toFloat()
             }
 
-        workspaceLabel.text = "WORKSPACE  •  TAP TO SWITCH"
         workspaceLabel.setOnClickListener { showWorkspacePicker() }
 
         val workspacePane =
@@ -2686,7 +2645,7 @@ documentViewport.setInkTool(InkTool.ERASER)
             makeScreenButton("Create project") {
                 showCreateProjectDialog()
             }.apply {
-                // Outlined style instead of filled yellow
+                // Outlined style - secondary action, not dominant
                 background = roundedSurface(
                     screenSurfaceColor(),
                     screenBorderColor(),
@@ -2694,6 +2653,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                 )
                 setTextColor(screenSecondaryTextColor())
                 elevation = 0f
+                setPadding(dp(20), dp(10), dp(20), dp(10))
             }
         )
 
@@ -4050,18 +4010,45 @@ documentViewport.setInkTool(InkTool.ERASER)
         content.addView(
             makeScreenButton("‹  Back to library") {
                 showProjectLibrary()
+            }.apply {
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    14
+                )
+                setTextColor(screenSecondaryTextColor())
+                elevation = 0f
+                setPadding(dp(20), dp(10), dp(20), dp(10))
             }
         )
 
         content.addView(
             makeScreenButton("＋  Add PDF to this project") {
                 openPdfPicker(ProjectId(project.id))
+            }.apply {
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    14
+                )
+                setTextColor(screenSecondaryTextColor())
+                elevation = 0f
+                setPadding(dp(20), dp(10), dp(20), dp(10))
             }
         )
 
         content.addView(
             makeScreenButton("Check PDF page counts") {
                 inspectProjectPdfPageCounts(project)
+            }.apply {
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    14
+                )
+                setTextColor(screenSecondaryTextColor())
+                elevation = 0f
+                setPadding(dp(20), dp(10), dp(20), dp(10))
             }
         )
 
