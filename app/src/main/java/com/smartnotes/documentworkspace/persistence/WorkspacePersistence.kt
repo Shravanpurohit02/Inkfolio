@@ -92,7 +92,7 @@ data class PersistedWorkspaceState(
     val documentStrokes: List<PersistedDocumentStroke>
 )
 
-class WorkspacePersistence(context: Context) {
+class WorkspacePersistence(val context: Context) {
 
     companion object {
         private const val PREFS_NAME = "document_workspace_persistence"
