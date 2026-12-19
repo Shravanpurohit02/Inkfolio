@@ -2619,7 +2619,12 @@ documentViewport.setInkTool(InkTool.ERASER)
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                )
+                ).apply {
+                    gravity = Gravity.END
+                    topMargin = dp(12)
+                    rightMargin = dp(12)
+                    bottomMargin = dp(12)
+                }
             )
 
             content.addView(
@@ -2702,6 +2707,16 @@ documentViewport.setInkTool(InkTool.ERASER)
                     }
                     .setNegativeButton("Cancel", null)
                     .show()
+            }.apply {
+                // Outlined style - secondary action
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    14
+                )
+                setTextColor(screenSecondaryTextColor())
+                elevation = 0f
+                setPadding(dp(20), dp(10), dp(20), dp(10))
             }
         )
 
@@ -6842,15 +6857,8 @@ documentViewport.setInkTool(InkTool.ERASER)
         button.minimumWidth = dp(44)
         button.minimumHeight = dp(44)
 
-        button.background =
-            android.graphics.drawable.GradientDrawable().apply {
-                shape =
-                    android.graphics.drawable.GradientDrawable.RECTANGLE
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.TRANSPARENT)
-            }
-
-        button.setAllCaps(false)
+        // Transparent background - let the actionRow container handle background
+        button.background = null
     }
 
     private fun dp(
