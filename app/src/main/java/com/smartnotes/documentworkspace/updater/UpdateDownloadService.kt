@@ -40,6 +40,17 @@ class UpdateDownloadService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        // Start foreground immediately so startForegroundService() does not time out.
+        // The notification will be updated later by showProgressNotification().
+        val initialNotification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Updating Inkfolio")
+            .setContentText("Download started")
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOngoing(true)
+            .setChannelId(CHANNEL_ID)
+            .build()
+        startForeground(NOTIFICATION_ID, initialNotification)
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         acquireWakeLock()
     }
