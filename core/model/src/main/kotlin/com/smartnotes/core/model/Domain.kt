@@ -122,7 +122,7 @@ data class PageText(
             pageText == null || pageText.text.isBlank() || pageText.characters.isEmpty()
 
         fun hasUsableText(pageText: PageText?): Boolean =
-            pageText?.text.isNotBlank() == true
+            pageText?.text?.isNotBlank() == true
     }
 }
 
