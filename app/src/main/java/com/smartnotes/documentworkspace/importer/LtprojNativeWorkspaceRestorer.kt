@@ -181,8 +181,7 @@ internal object LtprojNativeWorkspaceRestorer {
         // Build entity map for cross-referencing
         val entityMap = buildEntityMap(root)
 
-        // Parse all connections including InkLinks and LinkEndpoints
-        val connections = readWorkspaceConnections(root, projectId, entityMap)
+        val connections = ArrayList<PersistedWorkspaceConnection>()
 
         // Parse InkSubArchives for additional strokes
         val subArchiveStrokes = parseInkSubArchives(root, projectId)
@@ -198,10 +197,6 @@ internal object LtprojNativeWorkspaceRestorer {
         // Parse LinkEndpoints from Entities.json
         val linkEndpointConnections = parseLinkEndpoints(root, projectId)
         connections.addAll(linkEndpointConnections)
-
-        // Parse InkSubArchives for additional strokes
-        val subArchiveStrokes = parseInkSubArchives(root, projectId)
-        strokes.addAll(subArchiveStrokes)
 
         // Parse workspace objects (InkSurfaces, etc.)
         val workspaceObjects = parseWorkspaceObjects(root, projectId)
