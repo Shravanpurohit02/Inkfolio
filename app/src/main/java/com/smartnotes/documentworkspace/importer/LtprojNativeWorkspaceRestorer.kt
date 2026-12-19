@@ -323,16 +323,49 @@ internal object LtprojNativeWorkspaceRestorer {
         val startChar = anchorJson.optInt("startCharacter", 0)
         val endChar =
             anchorJson.optInt("endCharacter", startChar + text.length)
-        val rectLeft = anchorJson.optDouble("rectLeft", 0.0)
-        val rectTop = anchorJson.optDouble("rectTop", 0.0)
-        val rectRight =
-            anchorJson.optDouble("rectRight", rectLeft + 100.0)
-        val rectBottom =
-            anchorJson.optDouble("rectBottom", rectTop + 20.0)
-
+        
+        // Try multiple possible field names for rectangle coordinates
+        val rectLeft = anchorJson.optDouble("rectLeft", -1.0)
+        val rectTop = anchorJson.optDouble("rectTop", -1.0)
+        val rectRight = anchorJson.optDouble("rectRight", -1.0)
+        val rectBottom = anchorJson.optDouble("rectBottom", -1.0)
+        
         // Also try alternative field names
         val altPageIndex = anchorJson.optInt("page", -1)
         val pageIndex = if (altPageIndex >= 0) altPageIndex else anchorJson.optInt("pageIndex", 0)
+        
+        var finalLeft = rectLeft
+        var finalTop = rectTop
+        var finalRight = rectRight
+        var finalBottom = rectBottom
+        
+        // If coordinates are missing, try alternative field names
+        if (finalLeft < 0) finalLeft = anchorJson.optDouble("left", 0.0)
+        if (finalTop < 0) finalTop = anchorJson.optDouble("top", 0.0)
+        if (finalRight < 0) finalRight = anchorJson.optDouble("right", finalLeft + 100.0)
+        if (finalBottom < 0) finalBottom = anchorJson.optDouble("bottom", finalTop + 20.0)
+        
+        // Also try x,y,width,height format
+        if (finalLeft < 0) {
+            val x = anchorJson.optDouble("x", 0.0)
+            val y = anchorJson.optDouble("y", 0.0)
+            val w = anchorJson.optDouble("width", 100.0)
+            val h = anchorJson.optDouble("height", 20.0)
+            finalLeft = x
+            finalTop = y
+            finalRight = x + w
+            finalBottom = y + h
+        }
+        
+        // Log the raw coordinates for debugging
+        android.util.Log.d("LtprojImporter", "Anchor coords: page=$pageIndex, rect=[$finalLeft,$finalTop,$finalRight,$finalBottom], text='$text'")
+
+        // Also log page dimensions if available
+        val pageWidth = anchorJson.optDouble("pageWidth", -1.0)
+        val pageHeight = anchorJson.optDouble("pageHeight", -1.0)
+        if (pageWidth > 0 && pageHeight > 0) {
+            android.util.Log.d("LtprojImporter", "  Page dimensions: ${pageWidth}x$pageHeight")
+        }
 
         return SourceAnchor(
             documentId = documentId,
@@ -346,10 +379,10 @@ internal object LtprojNativeWorkspaceRestorer {
             rectangles =
                 listOf(
                     TextRect(
-                        left = rectLeft,
-                        top = rectTop,
-                        right = rectRight,
-                        bottom = rectBottom
+                        left = finalLeft,
+                        top = finalTop,
+                        right = finalRight,
+                        bottom = finalBottom
                     )
                 )
         )

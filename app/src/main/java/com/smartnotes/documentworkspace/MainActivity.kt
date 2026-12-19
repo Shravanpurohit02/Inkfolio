@@ -1148,6 +1148,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                 ): PointF? {
                     return when (endpoint) {
                         is WorkspaceConnectionEndpoint.DocumentSource -> {
+                            android.util.Log.d("ConnectionOverlay", "Resolving DocumentSource: page=${endpoint.sourceAnchor.pageIndex}, rects=${endpoint.sourceAnchor.rectangles}")
                             val point =
                                 documentViewport.sourceAnchorCenterInView(
                                     endpoint.sourceAnchor
@@ -1162,6 +1163,7 @@ documentViewport.setInkTool(InkTool.ERASER)
                         }
 
                         is WorkspaceConnectionEndpoint.WorkspaceObject -> {
+                            android.util.Log.d("ConnectionOverlay", "Resolving WorkspaceObject: id=${endpoint.objectId}")
                             val point =
                                 workspaceView.connectionHandleCenterInView(
                                     endpoint.objectId
@@ -6299,6 +6301,10 @@ documentViewport.setInkTool(InkTool.ERASER)
 
                         workspaceConnections.clear()
                         workspaceConnections.addAll(connectionList)
+                        android.util.Log.d("ConnectionOverlay", "Setting ${workspaceConnections.size} connections")
+                        workspaceConnections.forEach { conn ->
+                            android.util.Log.d("ConnectionOverlay", "  Connection: ${conn.from} -> ${conn.to} (type=${conn.type})")
+                        }
                         connectionOverlay.setConnections(
                             workspaceConnections
                         )
