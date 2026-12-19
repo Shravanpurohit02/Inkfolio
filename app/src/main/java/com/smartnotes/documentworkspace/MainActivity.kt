@@ -242,7 +242,7 @@ class MainActivity : AppCompatActivity() {
         updateManager = UpdateManager(this)
 
         // Check for updates on startup (silent, only notify if update available)
-        updateManager.checkSilent { result ->
+        updateManager.checkSilent(this) { result ->
             runOnUiThread {
                 updateManager.startUpdate(result)
             }

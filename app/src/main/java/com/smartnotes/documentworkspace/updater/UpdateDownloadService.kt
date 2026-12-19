@@ -31,15 +31,6 @@ import java.util.concurrent.TimeUnit
  */
 class UpdateDownloadService : Service() {
 
-    companion object {
-        private const val CHANNEL_ID = "inkfolio_update_channel"
-        private const val NOTIFICATION_ID = 1001
-        private const val ACTION_INSTALL = "com.smartnotes.documentworkspace.ACTION_INSTALL_UPDATE"
-        private const val EXTRA_DOWNLOAD_URL = "download_url"
-        private const val EXTRA_VERSION_NAME = "version_name"
-        private const val EXTRA_VERSION_CODE = "version_code"
-    }
-
     private val scope = CoroutineScope(Dispatchers.IO)
     private var job: Job? = null
     private var wakeLock: android.os.PowerManager.WakeLock? = null
@@ -177,7 +168,7 @@ class UpdateDownloadService : Service() {
 
         // Show install notification with action
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_inkfolio_launcher)
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Update Ready")
             .setContentText("Inkfolio $versionName downloaded. Tap to install.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -236,7 +227,7 @@ class UpdateDownloadService : Service() {
 
     private fun showProgressNotification(progress: Int, versionName: String) {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_inkfolio_launcher)
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Updating Inkfolio")
             .setContentText("Downloading $versionName... $progress%")
             .setProgress(100, progress, false)
@@ -250,7 +241,7 @@ class UpdateDownloadService : Service() {
 
     private fun updateProgressNotification(progress: Int, versionName: String) {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_inkfolio_launcher)
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Updating Inkfolio")
             .setContentText("Downloading $versionName... $progress%")
             .setProgress(100, progress, false)
@@ -264,7 +255,7 @@ class UpdateDownloadService : Service() {
 
     private fun showErrorNotification(message: String) {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_inkfolio_launcher)
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Update Failed")
             .setContentText(message)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -285,10 +276,17 @@ class UpdateDownloadService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    /**
-     * Starts the update download service
-     */
     companion object {
+        private const val CHANNEL_ID = "inkfolio_update_channel"
+        private const val NOTIFICATION_ID = 1001
+        private const val ACTION_INSTALL = "com.smartnotes.documentworkspace.ACTION_INSTALL_UPDATE"
+        private const val EXTRA_DOWNLOAD_URL = "download_url"
+        private const val EXTRA_VERSION_NAME = "version_name"
+        private const val EXTRA_VERSION_CODE = "version_code"
+
+        /**
+         * Starts the update download service
+         */
         fun startDownload(
             context: Context,
             downloadUrl: String,

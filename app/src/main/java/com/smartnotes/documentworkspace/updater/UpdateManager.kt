@@ -54,11 +54,11 @@ class UpdateManager(
     /**
      * Silently checks for updates (for background/startup checks)
      */
-    fun checkSilent(onUpdateAvailable: (UpdateChecker.UpdateResult) -> Unit) {
+    fun checkSilent(owner: LifecycleOwner, onUpdateAvailable: (UpdateChecker.UpdateResult) -> Unit) {
         if (isChecking) return
         isChecking = true
 
-        lifecycleScope.launch {
+        owner.lifecycleScope.launch {
             val result = updateChecker.checkForUpdate()
             isChecking = false
 

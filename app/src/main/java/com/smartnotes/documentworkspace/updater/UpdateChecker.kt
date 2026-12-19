@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -19,8 +21,8 @@ class UpdateChecker(
     private val context: Context,
     private val githubRepoOwner: String,
     private val githubRepoName: String,
-    private val currentVersionCode: Int,
-    private val currentVersionName: String
+    val currentVersionCode: Int,
+    val currentVersionName: String
 ) {
 
     private val gson = Gson()
@@ -42,36 +44,38 @@ class UpdateChecker(
     /**
      * Checks for updates asynchronously
      */
-    suspend fun checkForUpdate(): UpdateResult = try {
-        val release = fetchLatestRelease()
-        if (release == null) {
-            return UpdateResult(false, error = "No release found")
+    suspend fun checkForUpdate(): UpdateResult {
+        return try {
+            val release = fetchLatestRelease()
+            if (release == null) {
+                UpdateResult(false, error = "No release found")
+            } else {
+                val latestVersionCode = release.assets.firstOrNull { it.name.endsWith(".apk") }
+                    ?.let { extractVersionCodeFromFilename(it.name) }
+                    ?: release.tagName.replace("v", "").replace(".", "").toIntOrNull()
+                    ?: return UpdateResult(false, error = "Could not determine version code")
+
+                val hasUpdate = latestVersionCode > currentVersionCode
+
+                val downloadUrl = release.assets.firstOrNull { it.name.endsWith(".apk") }?.browserDownloadUrl
+                    ?: return UpdateResult(false, error = "No APK asset found in release")
+
+                UpdateResult(
+                    hasUpdate = hasUpdate,
+                    latestVersionName = release.tagName,
+                    latestVersionCode = latestVersionCode,
+                    downloadUrl = downloadUrl,
+                    releaseNotes = release.body
+                )
+            }
+        } catch (e: Exception) {
+            Log.e("UpdateChecker", "Update check failed", e)
+            UpdateResult(false, error = e.message ?: "Unknown error")
         }
-
-        val latestVersionCode = release.assets.firstOrNull { it.name.endsWith(".apk") }
-            ?.let { extractVersionCodeFromFilename(it.name) }
-            ?: release.tagName.replace("v", "").replace(".", "").toIntOrNull()
-            ?: return UpdateResult(false, error = "Could not determine version code")
-
-        val hasUpdate = latestVersionCode > currentVersionCode
-
-        val downloadUrl = release.assets.firstOrNull { it.name.endsWith(".apk") }?.browserDownloadUrl
-            ?: return UpdateResult(false, error = "No APK asset found in release")
-
-        UpdateResult(
-            hasUpdate = hasUpdate,
-            latestVersionName = release.tagName,
-            latestVersionCode = latestVersionCode,
-            downloadUrl = downloadUrl,
-            releaseNotes = release.body
-        )
-    } catch (e: Exception) {
-        Log.e("UpdateChecker", "Update check failed", e)
-        UpdateResult(false, error = e.message ?: "Unknown error")
     }
 
     private suspend fun fetchLatestRelease(): GitHubRelease? {
-        return withContext(androidx.lifecycle.Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             try {
                 val url = URL(apiUrl)
                 val connection = url.openConnection() as HttpURLConnection
@@ -84,15 +88,15 @@ class UpdateChecker(
                 val responseCode = connection.responseCode
                 if (responseCode != HttpURLConnection.HTTP_OK) {
                     Log.w("UpdateChecker", "GitHub API returned $responseCode")
-                    return@withContext null
+                    null
+                } else {
+                    val inputStream = connection.inputStream
+                    val json = inputStream.reader().use { it.readText() }
+                    inputStream.close()
+                    connection.disconnect()
+
+                    gson.fromJson(json, GitHubRelease::class.java)
                 }
-
-                val inputStream = connection.inputStream
-                val json = inputStream.reader().use { it.readText() }
-                inputStream.close()
-                connection.disconnect()
-
-                gson.fromJson(json, GitHubRelease::class.java)
             } catch (e: IOException) {
                 Log.e("UpdateChecker", "Network error", e)
                 null
@@ -124,7 +128,7 @@ class UpdateChecker(
             try {
                 val pm = context.packageManager
                 val info: PackageInfo = pm.getPackageInfo(context.packageName, 0)
-                return info.versionCode to info.versionName
+                return info.versionCode to (info.versionName ?: "1.0")
             } catch (e: PackageManager.NameNotFoundException) {
                 return 1 to "1.0"
             }
