@@ -29,6 +29,7 @@ import android.widget.TextView
 import android.widget.ImageView
 import android.widget.PopupWindow
 import com.smartnotes.documentworkspace.ui.ResponsiveHelper
+import com.smartnotes.documentworkspace.updater.UpdateManager
 import java.io.File
 import java.io.IOException
 import org.json.JSONObject
@@ -222,6 +223,7 @@ class MainActivity : AppCompatActivity() {
     private var currentOrientation: Int = Configuration.ORIENTATION_PORTRAIT
     private var isTabletDevice: Boolean = false
     private var screenWidthDp: Float = 0f
+    private lateinit var updateManager: UpdateManager
 
     override fun onCreate(
         savedInstanceState: Bundle?
@@ -236,12 +238,14 @@ class MainActivity : AppCompatActivity() {
         isTabletDevice = ResponsiveHelper.isTablet(this)
         currentOrientation = resources.configuration.orientation
 
-        // Restore project/document state after orientation change
-        savedInstanceState?.getString("currentProjectId")?.let {
-            currentProjectId = ProjectId(it)
-        }
-        savedInstanceState?.getString("currentDocumentId")?.let {
-            currentDocumentId = DocumentId(it)
+        // Initialize update manager
+        updateManager = UpdateManager(this)
+
+        // Check for updates on startup (silent, only notify if update available)
+        updateManager.checkSilent { result ->
+            runOnUiThread {
+                updateManager.startUpdate(result)
+            }
         }
 
         buildReaderUi()
@@ -3196,6 +3200,29 @@ documentViewport.setInkTool(InkTool.ERASER)
                     "state to a shareable .dw archive. Import replaces " +
                     "current data with the archive's contents."
             )
+        )
+
+        content.addView(
+            makeScreenText("APP UPDATES", 12f).apply {
+                letterSpacing = 0.10f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setPadding(dp(4), dp(20), dp(4), dp(6))
+            }
+        )
+
+        content.addView(
+            makeScreenButton("Check for Updates") {
+                updateManager.checkAndPromptUpdate(this@MainActivity)
+            }.apply {
+                background = roundedSurface(
+                    screenSurfaceColor(),
+                    screenBorderColor(),
+                    14
+                )
+                setTextColor(screenSecondaryTextColor())
+                elevation = 0f
+                setPadding(dp(20), dp(10), dp(20), dp(10))
+            }
         )
 
         content.addView(

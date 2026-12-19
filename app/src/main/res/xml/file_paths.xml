@@ -9,4 +9,7 @@
     <files-path
         name="exports"
         path="exports/" />
+    <files-path
+        name="update_apks"
+        path="update_apks/" />
 </paths>
