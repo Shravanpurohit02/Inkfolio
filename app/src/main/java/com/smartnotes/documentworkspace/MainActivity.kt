@@ -6444,7 +6444,7 @@ documentViewport.setInkTool(InkTool.ERASER)
 
                 val errorMsg = "Unable to open PDF: " +
                         (error.message ?: error.javaClass.name) +
-                        "\nCause: ${error.cause?.message ?: error.cause?.javaClass.name}"
+                        "\nCause: ${error.cause?.let { it.message ?: it.javaClass.name } ?: "unknown"}"
                     statusText.text = errorMsg
                     android.util.Log.e(
                         "DocumentWorkspace",
