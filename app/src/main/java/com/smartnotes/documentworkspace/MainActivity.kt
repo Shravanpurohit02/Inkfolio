@@ -26,6 +26,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.ImageView
 import android.widget.PopupWindow
 import com.smartnotes.documentworkspace.ui.ResponsiveHelper
 import java.io.File
@@ -447,14 +448,6 @@ class MainActivity : AppCompatActivity() {
                 text = ""
                 contentDescription = "Delete selected link"
                 visibility = View.GONE
-
-                setCompoundDrawablesWithIntrinsicBounds(
-                    R.drawable.ic_delete,
-                    0,
-                    0,
-                    0
-                )
-
                 setOnClickListener {
                     deleteSelectedConnection()
                 }
@@ -952,78 +945,6 @@ documentViewport.setInkTool(InkTool.ERASER)
             "Delete selected link"
         )
 
-        val actionRow =
-            LinearLayout(this).apply {
-                orientation =
-                    LinearLayout.HORIZONTAL
-
-                gravity =
-                    Gravity.CENTER
-
-                setPadding(
-                    dp(10),
-                    dp(6),
-                    dp(10),
-                    dp(6)
-                )
-
-                background = roundedSurface(
-                    screenElevatedSurfaceColor(),
-                    screenBorderColor(),
-                    22
-                )
-
-                elevation =
-                    dp(6).toFloat()
-            }
-
-        val annotationButtons = listOf(
-            addExcerptButton to "Add to Workspace",
-            selectToolButton to "Select",
-            penToolButton to "Pen",
-            highlightToolButton to "Highlight",
-            eraserToolButton to "Eraser",
-            undoButton to "Undo",
-            redoButton to "Redo",
-            linkToolButton to "Link",
-            deleteLinkButton to "Delete Link"
-        )
-
-        annotationButtons.forEachIndexed { index, (button, label) ->
-            actionRow.addView(
-                button,
-                LinearLayout.LayoutParams(
-                    dp(44),
-                    dp(44)
-                ).apply {
-                    if (index > 0) leftMargin = dp(6)
-                    if (index < annotationButtons.size - 1) rightMargin = dp(6)
-                }
-            )
-        }
-
-        actionRow.addView(
-            inkColorSwatch,
-            LinearLayout.LayoutParams(
-                dp(36),
-                dp(36)
-            ).apply {
-                leftMargin = dp(6)
-                rightMargin = dp(6)
-            }
-        )
-
-        actionRow.addView(
-            inkWidthButton,
-            LinearLayout.LayoutParams(
-                dp(36),
-                dp(36)
-            ).apply {
-                leftMargin = dp(6)
-                rightMargin = dp(6)
-            }
-        )
-
         connectionOverlay.setListener(
             object :
                 ConnectionOverlayView.Listener {
@@ -1215,13 +1136,12 @@ documentViewport.setInkTool(InkTool.ERASER)
             }
         )
 
-        root.addView(
-            actionRow,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
+        // Floating Annotation Toolbar (FAB + Bottom Sheet)
+        val floatingToolbar = buildFloatingToolbar()
+        root.addView(floatingToolbar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
 
         root.addView(
             progressBar,
