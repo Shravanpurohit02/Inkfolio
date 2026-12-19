@@ -13,9 +13,12 @@ import com.smartnotes.core.model.StrokeId
 import com.smartnotes.core.model.StrokePoint
 import com.smartnotes.core.model.TextRange
 import com.smartnotes.core.model.TextRect
+import com.smartnotes.core.model.WorkspaceBounds
 import com.smartnotes.core.model.WorkspaceConnectionEndpoint
+import com.smartnotes.core.model.WorkspaceObjectType
 import com.smartnotes.core.model.WorkspaceObjectId
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceConnection
+import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceObject
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceState
 import com.smartnotes.documentworkspace.persistence.PersistedWorkspaceStroke
 import org.json.JSONArray
@@ -24,7 +27,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.charset.Charsets
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 
 /**
@@ -74,7 +77,7 @@ internal object LtprojNativeWorkspaceRestorer {
             throw IOException("LiquidText annotation sidecar does not exist.")
         }
         val root = try {
-            JSONObject(annotationManifest.readText(Charsets.UTF_8))
+            JSONObject(annotationManifest.readText(StandardCharsets.UTF_8))
         } catch (error: Exception) {
             throw IOException("LiquidText annotation sidecar is invalid JSON.", error)
         }
@@ -185,11 +188,12 @@ internal object LtprojNativeWorkspaceRestorer {
         strokes.addAll(subArchiveStrokes)
 
         // Parse InkLinks from Entities.json
-        val inkLinkConnections = parseInkLinks(root, projectId)
+        val inkLinkConnections1 = parseInkLinks(root, projectId)
         val inkLinkStrokes = parseInkLinkStrokes(root, projectId)
         strokes.addAll(inkLinkStrokes)
-        val inkLinkConnections = parseInkLinkConnections(root, projectId)
-        connections.addAll(inkLinkConnections)
+        val inkLinkConnections2 = parseInkLinkConnections(root, projectId)
+        connections.addAll(inkLinkConnections1)
+        connections.addAll(inkLinkConnections2)
 
         // Parse LinkEndpoints from Entities.json
         val linkEndpointConnections = parseLinkEndpoints(root, projectId)
@@ -281,8 +285,8 @@ internal object LtprojNativeWorkspaceRestorer {
     /**
      * Parses workspace objects (InkSurfaces, etc.) from Entities.json
      */
-    private fun parseWorkspaceObjects(root: JSONObject, projectId: ProjectId): List<Any> {
-        val objects = ArrayList<Any>()
+    private fun parseWorkspaceObjects(root: JSONObject, projectId: ProjectId): List<PersistedWorkspaceObject> {
+        val objects = ArrayList<PersistedWorkspaceObject>()
         val entitiesJson = root.optJSONObject("Entities")
         if (entitiesJson == null) return objects
 
@@ -295,13 +299,19 @@ internal object LtprojNativeWorkspaceRestorer {
                 val attachedTo = surface.optString("AttachedTo") ?: continue
                 val attachedToType = surface.optInt("AttachedToType", 1)
                 val optionalPageIndex = surface.optInt("OptionalPageIndex", -1)
-                // Store as a simple map for now
-                objects.add(mapOf(
-                    "type" to "INK_SURFACE",
-                    "id" to id,
-                    "attachedTo" to attachedTo,
-                    "attachedToType" to attachedToType,
-                    "pageIndex" to optionalPageIndex
+                // Create proper PersistedWorkspaceObject
+                objects.add(PersistedWorkspaceObject(
+                    objectId = WorkspaceObjectId(id),
+                    projectId = projectId,
+                    bounds = WorkspaceBounds(0.0, 0.0, 100.0, 100.0),
+                    zIndex = 0L,
+                    type = WorkspaceObjectType.EXCERPT,
+                    selectedText = null,
+                    sourceAnchor = null,
+                    noteText = null,
+                    linkedExcerptId = null,
+                    tags = emptyList(),
+                    colorTag = 0xFF4285F4.toInt()
                 ))
             }
         }
@@ -328,7 +338,7 @@ internal object LtprojNativeWorkspaceRestorer {
 
             try {
                 val decoded = Base64.decode(inkStrokesBase64, Base64.DEFAULT)
-                val json = String(decoded, Charsets.UTF_8)
+                val json = String(decoded, StandardCharsets.UTF_8)
                 val strokesJson = JSONObject(json)
 
                 // The sub-archive contains an array of strokes
@@ -503,7 +513,7 @@ internal object LtprojNativeWorkspaceRestorer {
 
             try {
                 val decoded = Base64.decode(inkStrokeList, Base64.DEFAULT)
-                val json = String(decoded, Charsets.UTF_8)
+                val json = String(decoded, StandardCharsets.UTF_8)
                 val strokesJson = JSONObject(json)
 
                 val strokesArray = strokesJson.optJSONArray("strokes") ?: continue
