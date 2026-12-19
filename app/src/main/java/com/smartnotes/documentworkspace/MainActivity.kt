@@ -290,6 +290,196 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // =====================================================================
+    // FLOATING ANNOTATION TOOLBAR WITH BOTTOM SHEET
+    // =====================================================================
+
+    private fun buildFloatingToolbar(): FrameLayout {
+        val container = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        // Bottom sheet container (initially hidden)
+        val bottomSheet = LinearLayout(this).apply {
+            id = View.generateViewId()
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = roundedSurface(
+                screenSurfaceColor(),
+                screenBorderColor(),
+                28
+            )
+            elevation = dp(16).toFloat()
+            setPadding(dp(16), dp(12), dp(16), dp(16))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            ).apply {
+                bottomMargin = dp(16)
+                leftMargin = dp(16)
+                rightMargin = dp(16)
+            }
+        }
+
+        // Tool categories with their buttons
+        val toolCategories = listOf(
+            ToolCategory("Drawing", listOf(
+                ToolItem(selectToolButton, R.drawable.ic_select, "Select"),
+                ToolItem(penToolButton, R.drawable.ic_pen, "Pen"),
+                ToolItem(highlightToolButton, R.drawable.ic_highlight, "Highlight"),
+                ToolItem(eraserToolButton, R.drawable.ic_eraser, "Eraser"),
+            )),
+            ToolCategory("Editing", listOf(
+                ToolItem(addExcerptButton, R.drawable.ic_excerpt, "Add Excerpt"),
+                ToolItem(linkToolButton, R.drawable.ic_link, "Link"),
+            )),
+            ToolCategory("History", listOf(
+                ToolItem(undoButton, R.drawable.ic_undo, "Undo"),
+                ToolItem(redoButton, R.drawable.ic_redo, "Redo"),
+            )),
+            ToolCategory("Style", listOf(
+                ToolItem(inkColorSwatch, R.drawable.ic_add, "Color"),
+                ToolItem(inkWidthButton, R.drawable.ic_note, "Width"),
+            )),
+            ToolCategory("Actions", listOf(
+                ToolItem(deleteLinkButton, R.drawable.ic_delete, "Delete"),
+            ))
+        )
+
+        toolCategories.forEachIndexed { catIndex, category ->
+            // Category header
+            bottomSheet.addView(
+                TextView(this).apply {
+                    text = category.name
+                    textSize = 12f
+                    letterSpacing = 0.1f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(screenSecondaryTextColor())
+                    setPadding(dp(4), if (catIndex == 0) dp(4) else dp(16), dp(4), dp(8))
+                }
+            )
+
+            // Button row for this category
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(4), dp(4), dp(8))
+            }
+
+            category.tools.forEachIndexed { toolIndex, tool ->
+                val btn = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    isClickable = true
+                    isFocusable = true
+                    background = roundedSurface(
+                        screenElevatedSurfaceColor(),
+                        screenBorderColor(),
+                        16
+                    )
+                    setOnClickListener {
+                        tool.button.callOnClick()
+                    }
+                }
+
+                btn.addView(
+                    ImageView(this).apply {
+                        setImageResource(tool.iconRes)
+                        setColorFilter(screenTextColor())
+                        layoutParams = ViewGroup.LayoutParams(dp(28), dp(28))
+                        contentDescription = tool.label
+                    }
+                )
+
+                btn.addView(
+                    TextView(this).apply {
+                        text = tool.label
+                        textSize = 10f
+                        setTextColor(screenTextColor())
+                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        setPadding(dp(4), dp(4), dp(4), 0)
+                    }
+                )
+
+                val weight = 1f
+                row.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight))
+            }
+
+            bottomSheet.addView(row)
+        }
+
+        container.addView(bottomSheet)
+
+        // Floating Action Button (FAB)
+        val fab = ImageView(this).apply {
+            setImageResource(R.drawable.ic_menu)
+            setColorFilter(screenTextColor())
+            layoutParams = FrameLayout.LayoutParams(
+                dp(56),
+                dp(56),
+                Gravity.BOTTOM or Gravity.END
+            ).apply {
+                bottomMargin = dp(16)
+                rightMargin = dp(16)
+            }
+            background = roundedSurface(
+                screenAccentColor(),
+                screenAccentColor(),
+                28
+            )
+            elevation = dp(8).toFloat()
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            contentDescription = "Open annotation tools"
+            isClickable = true
+            setOnClickListener {
+                toggleBottomSheet(bottomSheet, this)
+            }
+        }
+
+        container.addView(fab)
+
+        return container
+    }
+
+    private fun toggleBottomSheet(bottomSheet: LinearLayout, fab: ImageView) {
+        val isVisible = bottomSheet.visibility == View.VISIBLE
+        if (isVisible) {
+            bottomSheet.animate()
+                .translationY(bottomSheet.height.toFloat())
+                .alpha(0f)
+                .setDuration(200)
+                .withEndAction { bottomSheet.visibility = View.GONE }
+                .start()
+            fab.animate().rotation(0f).setDuration(200).start()
+        } else {
+            bottomSheet.visibility = View.VISIBLE
+            bottomSheet.translationY = bottomSheet.height.toFloat()
+            bottomSheet.alpha = 0f
+            bottomSheet.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(250)
+                .start()
+            fab.animate().rotation(45f).setDuration(200).start()
+        }
+    }
+
+    private data class ToolCategory(
+        val name: String,
+        val tools: List<ToolItem>
+    )
+
+    private data class ToolItem(
+        val button: Button,
+        val iconRes: Int,
+        val label: String
+    )
+
     private fun buildReaderUi() {
         val root =
             LinearLayout(this).apply {
