@@ -222,7 +222,7 @@ class WorkspacePersistence(context: Context) {
         val tempFile = File(context.cacheDir, "workspace_${System.currentTimeMillis()}.json.gz")
         try {
             // Write JSON to GZIP file using streaming
-            FileOutputStream(tempFile).use { fos ->
+            FileOutputStream(tempFile as File).use { fos ->
                 GZIPOutputStream(fos).use { gzos ->
                     OutputStreamWriter(gzos, "UTF-8").use { writer ->
                         val jsonWriter = JsonWriter(writer)
@@ -258,21 +258,23 @@ class WorkspacePersistence(context: Context) {
         base64: String
     ): PersistedWorkspaceState {
         val tempFile = File(context.cacheDir, "workspace_${System.currentTimeMillis()}.json.gz")
+        var result: PersistedWorkspaceState? = null
         try {
             // Decode Base64 and write to temp file
             val compressedBytes = Base64.decode(base64, Base64.NO_WRAP)
             tempFile.writeBytes(compressedBytes)
 
             // Read and parse from GZIP file
-            FileInputStream(tempFile).use { fis ->
+            FileInputStream(tempFile as File).use { fis ->
                 GZIPInputStream(fis).use { gis ->
                     val content = gis.readBytes().decodeToString()
-                    return decode(JSONObject(content))
+                    result = decode(JSONObject(content))
                 }
             }
         } finally {
             tempFile.delete()
         }
+        return result!!
     }
 
     /**
@@ -458,12 +460,43 @@ class WorkspacePersistence(context: Context) {
     }
 
     /**
-     * Writes a single stroke to JSON.
+     * Writes a workspace stroke to JSON.
      */
     private fun writeStrokeJson(
         writer: JsonWriter,
         stroke: PersistedWorkspaceStroke,
-        includePageIndex: Boolean
+        includePageIndex: Boolean = false
+    ) {
+        writer.beginObject()
+        if (includePageIndex) {
+            writer.name(KEY_STROKE_PAGE_INDEX).value(0)
+        }
+        writer.name(KEY_STROKE_ID).value(stroke.id.value)
+        writer.name(KEY_STROKE_TOOL).value(stroke.tool.name)
+        writer.name(KEY_STROKE_WIDTH).value(stroke.width.toDouble())
+        writer.name(KEY_STROKE_OPACITY).value(stroke.opacity.toDouble())
+        writer.name(KEY_STROKE_COLOR_ARGB).value(stroke.colorArgb)
+        writer.name(KEY_STROKE_COORDINATE_SPACE).value(stroke.coordinateSpace.name)
+        writer.name(KEY_STROKE_POINTS).beginArray()
+        stroke.points.forEach { point ->
+            writer.beginObject()
+            writer.name(KEY_POINT_X).value(point.x.toDouble())
+            writer.name(KEY_POINT_Y).value(point.y.toDouble())
+            writer.name(KEY_POINT_PRESSURE).value(point.pressure.toDouble())
+            writer.name(KEY_POINT_TIMESTAMP_NANOS).value(point.timestampNanos)
+            writer.endObject()
+        }
+        writer.endArray()
+        writer.endObject()
+    }
+
+    /**
+     * Writes a document stroke to JSON.
+     */
+    private fun writeStrokeJson(
+        writer: JsonWriter,
+        stroke: PersistedDocumentStroke,
+        includePageIndex: Boolean = true
     ) {
         writer.beginObject()
         if (includePageIndex) {
