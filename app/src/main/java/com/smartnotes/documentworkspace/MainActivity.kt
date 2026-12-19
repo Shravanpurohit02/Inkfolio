@@ -2119,16 +2119,18 @@ documentViewport.setInkTool(InkTool.ERASER)
                 android.view.View.GONE
             }
 
-        addExcerptButton.layoutParams =
-            addExcerptButton.layoutParams?.also { params ->
-                params.width =
-                    if (hasSelection) {
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    } else {
-                        dp(44)
-                    }
-                params.height = dp(44)
+        // Ensure layoutParams are initialized (button may not be attached to parent yet)
+        val params = addExcerptButton.layoutParams
+            ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).also {
+                addExcerptButton.layoutParams = it
             }
+
+        params.width = if (hasSelection) {
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        } else {
+            dp(44)
+        }
+        params.height = dp(44)
     }
 
     internal fun createExcerptFromSelection() {
