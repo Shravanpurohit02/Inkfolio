@@ -298,7 +298,7 @@ class MainActivity : AppCompatActivity() {
         val container = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
 
@@ -1330,7 +1330,7 @@ documentViewport.setInkTool(InkTool.ERASER)
         val floatingToolbar = buildFloatingToolbar()
         root.addView(floatingToolbar, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
+            ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
         root.addView(
