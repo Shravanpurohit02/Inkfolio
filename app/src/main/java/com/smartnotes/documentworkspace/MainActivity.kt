@@ -1334,124 +1334,6 @@ documentViewport.setInkTool(InkTool.ERASER)
 
         // Floating Annotation Toolbar (FAB + Bottom Sheet)
         val floatingToolbar = buildFloatingToolbar()
-        root.addView(floatingToolbar, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ))
-
-        root.addView(
-            progressBar,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        val isLandscape =
-            resources.configuration.orientation ==
-                android.content.res.Configuration.ORIENTATION_LANDSCAPE
-
-        val workspaceLabel =
-            TextView(this).apply {
-                text =
-                    "WORKSPACE  •  TAP TO SWITCH"
-
-                textSize =
-                    13f
-
-                setTextColor(screenSecondaryTextColor())
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                letterSpacing = 0.08f
-                gravity = Gravity.CENTER
-
-                setPadding(
-                    dp(16),
-                    dp(10),
-                    dp(16),
-                    dp(10)
-                )
-
-                background = roundedSurface(
-                    screenSurfaceColor(),
-                    screenBorderColor(),
-                    22
-                )
-                elevation = dp(2).toFloat()
-            }
-
-        workspaceLabel.setOnClickListener { showWorkspacePicker() }
-
-        val workspacePane =
-            LinearLayout(this).apply {
-                orientation =
-                    LinearLayout.VERTICAL
-            }
-
-        workspacePane.addView(
-            workspaceLabel,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        workspacePane.addView(
-            workspaceView,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        )
-
-        val readerWorkspaceContainer =
-            LinearLayout(this).apply {
-                orientation =
-                    if (isLandscape) {
-                        LinearLayout.HORIZONTAL
-                    } else {
-                        LinearLayout.VERTICAL
-                    }
-            }
-
-        if (isLandscape) {
-            readerWorkspaceContainer.addView(
-                documentViewport,
-                LinearLayout.LayoutParams(
-                    0,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    0.60f
-                )
-            )
-
-            readerWorkspaceContainer.addView(
-                workspacePane,
-                LinearLayout.LayoutParams(
-                    0,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    0.40f
-                )
-            )
-        } else {
-            // Portrait: 50/50 split between PDF and workspace
-            readerWorkspaceContainer.addView(
-                documentViewport,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    0,
-                    0.50f
-                )
-            )
-
-            readerWorkspaceContainer.addView(
-                workspacePane,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    0,
-                    0.50f
-                )
-            )
-        }
 
         val readerWorkspaceFrame =
             FrameLayout(this)
@@ -1472,12 +1354,29 @@ documentViewport.setInkTool(InkTool.ERASER)
             )
         )
 
+        // Add floating toolbar as overlay on top of reader/workspace
+        readerWorkspaceFrame.addView(
+            floatingToolbar,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
         root.addView(
             readerWorkspaceFrame,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
                 1f
+            )
+        )
+
+        root.addView(
+            progressBar,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
 
