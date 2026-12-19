@@ -218,10 +218,17 @@ class PdfDocumentEngine(
         }
 
         val nativeText = opened.useLocked {
-            PositionedTextExtractor().extract(
-                pdfDocument,
-                pageIndex
-            )
+            try {
+                PositionedTextExtractor().extract(
+                    pdfDocument,
+                    pageIndex
+                )
+            } catch (oom: OutOfMemoryError) {
+                android.util.Log.w("DocumentWorkspace", "OOM during text extraction, falling back to OCR", oom)
+                // Force GC and return empty to trigger OCR fallback
+                System.gc()
+                PageText.EMPTY
+            }
         }
 
         if (nativeText.hasUsableText()) {
@@ -692,11 +699,7 @@ class PdfDocumentEngine(
 }
 
 private fun PageText.hasUsableText(): Boolean {
-    return characters.any { character ->
-        character.codePoint != ' '.code &&
-            character.codePoint != '\n'.code &&
-            !Character.isWhitespace(character.codePoint)
-    }
+    return com.smartnotes.core.model.PageText.hasUsableText(this)
 }
 
 private fun List<TextRect>.mergeAdjacentRects(): List<TextRect> {
