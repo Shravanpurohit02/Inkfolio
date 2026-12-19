@@ -195,6 +195,10 @@ internal object LtprojNativeWorkspaceRestorer {
         val linkEndpointConnections = parseLinkEndpoints(root, projectId)
         connections.addAll(linkEndpointConnections)
 
+        // Parse connections from root JSON (connections, links, relationships arrays)
+        val rootConnections = readWorkspaceConnections(root, projectId)
+        connections.addAll(rootConnections)
+
         // Parse workspace objects (InkSurfaces, etc.)
         val workspaceObjects = parseWorkspaceObjects(root, projectId)
 
