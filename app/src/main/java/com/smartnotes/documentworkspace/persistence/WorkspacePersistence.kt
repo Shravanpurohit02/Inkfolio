@@ -1,7 +1,6 @@
 package com.smartnotes.documentworkspace.persistence
 
 import android.content.Context
-import android.util.JsonWriter
 import com.smartnotes.core.model.AnnotationSpace
 import com.smartnotes.core.model.ConnectionId
 import com.smartnotes.core.model.ConnectionType
@@ -21,7 +20,6 @@ import com.smartnotes.core.model.WorkspaceObjectId
 import com.smartnotes.core.model.WorkspaceObjectType
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.StringWriter
 
 data class PersistedWorkspaceObject(
     val objectId: WorkspaceObjectId,
@@ -199,250 +197,6 @@ class WorkspacePersistence(context: Context) {
             "pointTimestampNanos"
     }
 
-    /**
-     * Writes the full workspace JSON to a JsonWriter using streaming to avoid OOM.
-     */
-    private fun writeWorkspaceJson(
-        writer: JsonWriter,
-        state: PersistedWorkspaceState,
-        includeObjects: Boolean = true,
-        includeConnections: Boolean = true,
-        includeStrokes: Boolean = true,
-        includeDocumentStrokes: Boolean = true,
-        cameraX: Double = state.cameraX,
-        cameraY: Double = state.cameraY,
-        zoom: Double = state.zoom
-    ) {
-        writer.beginObject()
-
-        writer.name(KEY_VERSION).value(VERSION)
-        writer.name(KEY_PROJECT_ID).value(state.projectId.value)
-        writer.name(KEY_DOCUMENT_ID).value(state.documentId.value)
-        writer.name(KEY_SOURCE_URI).value(state.sourceUri)
-        writer.name(KEY_DISPLAY_NAME).value(state.displayName)
-        writer.name(KEY_CAMERA_X).value(cameraX)
-        writer.name(KEY_CAMERA_Y).value(cameraY)
-        writer.name(KEY_ZOOM).value(zoom)
-
-        if (includeObjects) {
-            writer.name(KEY_OBJECTS).beginArray()
-            state.objects.forEach { objectState ->
-                writer.beginObject()
-                writer.name(KEY_OBJECT_ID).value(objectState.objectId.value)
-                writer.name(KEY_OBJECT_PROJECT_ID).value(objectState.projectId.value)
-                writer.name(KEY_X).value(objectState.bounds.x)
-                writer.name(KEY_Y).value(objectState.bounds.y)
-                writer.name(KEY_WIDTH).value(objectState.bounds.width)
-                writer.name(KEY_HEIGHT).value(objectState.bounds.height)
-                writer.name(KEY_Z_INDEX).value(objectState.zIndex)
-                writer.name(KEY_OBJECT_TYPE).value(objectState.type.name)
-                objectState.selectedText?.let {
-                    writer.name(KEY_SELECTED_TEXT).value(it)
-                }
-                objectState.sourceAnchor?.let { anchor ->
-                    writer.name(KEY_ANCHOR).beginObject()
-                    writer.name(KEY_DOCUMENT_ID).value(anchor.documentId.value)
-                    writer.name(KEY_PAGE_INDEX).value(anchor.pageIndex)
-                    writer.name(KEY_START_CHARACTER).value(anchor.range.startCharacter)
-                    writer.name(KEY_END_CHARACTER).value(anchor.range.endCharacter)
-                    writer.name(KEY_ANCHOR_TEXT).value(anchor.selectedText)
-                    writer.name(KEY_CONTEXT_BEFORE).value(anchor.contextBefore)
-                    writer.name(KEY_CONTEXT_AFTER).value(anchor.contextAfter)
-                    writer.name(KEY_TEXT_FINGERPRINT).value(anchor.textFingerprint)
-                    writer.name(KEY_RECTANGLES).beginArray()
-                    anchor.rectangles.forEach { rect ->
-                        writer.beginObject()
-                        writer.name(KEY_RECT_LEFT).value(rect.left)
-                        writer.name(KEY_RECT_TOP).value(rect.top)
-                        writer.name(KEY_RECT_RIGHT).value(rect.right)
-                        writer.name(KEY_RECT_BOTTOM).value(rect.bottom)
-                        writer.endObject()
-                    }
-                    writer.endArray()
-                    writer.endObject()
-                }
-                objectState.noteText?.let {
-                    writer.name(KEY_NOTE_TEXT).value(it)
-                }
-                objectState.linkedExcerptId?.let {
-                    writer.name(KEY_LINKED_EXCERPT_ID).value(it.value)
-                }
-                writer.name(KEY_TAGS).beginArray()
-                objectState.tags?.forEach { writer.value(it) }
-                writer.endArray()
-                writer.name(KEY_COLOR_TAG).value(objectState.colorTag)
-                writer.endObject()
-            }
-            writer.endArray()
-        } else {
-            writer.name(KEY_OBJECTS).beginArray().endArray()
-        }
-
-        if (includeConnections) {
-            writer.name(KEY_CONNECTIONS).beginArray()
-            state.connections.forEach { connection ->
-                writer.beginObject()
-                writer.name(KEY_CONNECTION_ID).value(connection.id.value)
-                writer.name(KEY_CONNECTION_PROJECT_ID).value(connection.projectId.value)
-                writer.name(KEY_CONNECTION_TYPE).value(connection.type.name)
-
-                fun writeEndpoint(prefix: String, endpoint: WorkspaceConnectionEndpoint) {
-                    val fromPrefix = prefix == "from"
-                    val typeKey = if (fromPrefix) KEY_CONNECTION_FROM_TYPE else KEY_CONNECTION_TO_TYPE
-                    val docIdKey = if (fromPrefix) KEY_CONNECTION_FROM_DOCUMENT_ID else KEY_CONNECTION_TO_DOCUMENT_ID
-                    val anchorKey = if (fromPrefix) KEY_CONNECTION_FROM_ANCHOR else KEY_CONNECTION_TO_ANCHOR
-                    val objIdKey = if (fromPrefix) KEY_CONNECTION_FROM_OBJECT_ID else KEY_CONNECTION_TO_OBJECT_ID
-                    val strokeIdKey = if (fromPrefix) KEY_CONNECTION_FROM_STROKE_ID else KEY_CONNECTION_TO_STROKE_ID
-                    val pointIdxKey = if (fromPrefix) KEY_CONNECTION_FROM_POINT_INDEX else KEY_CONNECTION_TO_POINT_INDEX
-                    val pointXKey = if (fromPrefix) KEY_CONNECTION_FROM_POINT_X else KEY_CONNECTION_TO_POINT_X
-                    val pointYKey = if (fromPrefix) KEY_CONNECTION_FROM_POINT_Y else KEY_CONNECTION_TO_POINT_Y
-
-                    when (endpoint) {
-                        is WorkspaceConnectionEndpoint.DocumentSource -> {
-                            writer.name(typeKey).value("DOCUMENT_SOURCE")
-                            writer.name(docIdKey).value(endpoint.documentId.value)
-                            val anchor = endpoint.sourceAnchor
-                            writer.name(anchorKey).beginObject()
-                            writer.name(KEY_DOCUMENT_ID).value(anchor.documentId.value)
-                            writer.name(KEY_PAGE_INDEX).value(anchor.pageIndex)
-                            writer.name(KEY_START_CHARACTER).value(anchor.range.startCharacter)
-                            writer.name(KEY_END_CHARACTER).value(anchor.range.endCharacter)
-                            writer.name(KEY_ANCHOR_TEXT).value(anchor.selectedText)
-                            writer.name(KEY_CONTEXT_BEFORE).value(anchor.contextBefore)
-                            writer.name(KEY_CONTEXT_AFTER).value(anchor.contextAfter)
-                            writer.name(KEY_TEXT_FINGERPRINT).value(anchor.textFingerprint)
-                            writer.name(KEY_RECTANGLES).beginArray()
-                            anchor.rectangles.forEach { rect ->
-                                writer.beginObject()
-                                writer.name(KEY_RECT_LEFT).value(rect.left)
-                                writer.name(KEY_RECT_TOP).value(rect.top)
-                                writer.name(KEY_RECT_RIGHT).value(rect.right)
-                                writer.name(KEY_RECT_BOTTOM).value(rect.bottom)
-                                writer.endObject()
-                            }
-                            writer.endArray()
-                            writer.endObject()
-                        }
-                        is WorkspaceConnectionEndpoint.WorkspaceObject -> {
-                            writer.name(typeKey).value("WORKSPACE_OBJECT")
-                            writer.name(objIdKey).value(endpoint.objectId.value)
-                        }
-                        is WorkspaceConnectionEndpoint.WorkspaceInk -> {
-                            writer.name(typeKey).value("WORKSPACE_INK")
-                            writer.name(strokeIdKey).value(endpoint.strokeId.value)
-                            writer.name(pointIdxKey).value(endpoint.pointIndex)
-                        }
-                        is WorkspaceConnectionEndpoint.WorkspacePoint -> {
-                            writer.name(typeKey).value("WORKSPACE_POINT")
-                            writer.name(pointXKey).value(endpoint.x)
-                            writer.name(pointYKey).value(endpoint.y)
-                        }
-                    }
-                }
-
-                writeEndpoint("from", connection.from)
-                writeEndpoint("to", connection.to)
-                writer.endObject()
-            }
-            writer.endArray()
-        } else {
-            writer.name(KEY_CONNECTIONS).beginArray().endArray()
-        }
-
-        if (includeStrokes) {
-            writer.name(KEY_STROKES).beginArray()
-            state.strokes.forEach { stroke ->
-                writeStrokeJson(writer, stroke, includePageIndex = false)
-            }
-            writer.endArray()
-        } else {
-            writer.name(KEY_STROKES).beginArray().endArray()
-        }
-
-        if (includeDocumentStrokes) {
-            writer.name(KEY_DOCUMENT_STROKES).beginArray()
-            state.documentStrokes.forEach { stroke ->
-                require(
-                    stroke.coordinateSpace ==
-                        AnnotationSpace.DOCUMENT
-                ) {
-                    "Only document-space strokes may be persisted as document strokes"
-                }
-                require(stroke.pageIndex >= 0) {
-                    "Document stroke page index must be non-negative"
-                }
-                writeStrokeJson(writer, stroke, includePageIndex = true)
-            }
-            writer.endArray()
-        } else {
-            writer.name(KEY_DOCUMENT_STROKES).beginArray().endArray()
-        }
-
-        writer.endObject()
-    }
-
-    /**
-     * Writes a single stroke to JSON.
-     */
-    private fun writeStrokeJson(
-        writer: JsonWriter,
-        stroke: PersistedWorkspaceStroke,
-        includePageIndex: Boolean
-    ) {
-        writer.beginObject()
-        if (includePageIndex) {
-            writer.name(KEY_STROKE_PAGE_INDEX).value(stroke.pageIndex)
-        }
-        writer.name(KEY_STROKE_ID).value(stroke.id.value)
-        writer.name(KEY_STROKE_TOOL).value(stroke.tool.name)
-        writer.name(KEY_STROKE_WIDTH).value(stroke.width.toDouble())
-        writer.name(KEY_STROKE_OPACITY).value(stroke.opacity.toDouble())
-        writer.name(KEY_STROKE_COLOR_ARGB).value(stroke.colorArgb)
-        writer.name(KEY_STROKE_COORDINATE_SPACE).value(stroke.coordinateSpace.name)
-        writer.name(KEY_STROKE_POINTS).beginArray()
-        stroke.points.forEach { point ->
-            writer.beginObject()
-            writer.name(KEY_POINT_X).value(point.x.toDouble())
-            writer.name(KEY_POINT_Y).value(point.y.toDouble())
-            writer.name(KEY_POINT_PRESSURE).value(point.pressure.toDouble())
-            writer.name(KEY_POINT_TIMESTAMP_NANOS).value(point.timestampNanos)
-            writer.endObject()
-        }
-        writer.endArray()
-        writer.endObject()
-    }
-
-    /**
-     * Serializes workspace state to JSON string using streaming to avoid OOM.
-     */
-    private fun serializeWorkspaceToString(
-        state: PersistedWorkspaceState,
-        includeObjects: Boolean = true,
-        includeConnections: Boolean = true,
-        includeStrokes: Boolean = true,
-        includeDocumentStrokes: Boolean = true,
-        cameraX: Double = state.cameraX,
-        cameraY: Double = state.cameraY,
-        zoom: Double = state.zoom
-    ): String {
-        val stringWriter = StringWriter()
-        val jsonWriter = JsonWriter(stringWriter)
-        jsonWriter.setIndent("  ")
-        writeWorkspaceJson(
-            jsonWriter,
-            state,
-            includeObjects,
-            includeConnections,
-            includeStrokes,
-            includeDocumentStrokes,
-            cameraX,
-            cameraY,
-            zoom
-        )
-        jsonWriter.close()
-        return stringWriter.toString()
-    }
-
     private val preferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -463,6 +217,316 @@ class WorkspacePersistence(context: Context) {
         updateActiveSnapshot: Boolean,
         importedNamedWorkspaceId: String? = null
     ) {
+        val root = JSONObject()
+
+        root.put(KEY_VERSION, VERSION)
+        root.put(KEY_PROJECT_ID, state.projectId.value)
+        root.put(KEY_DOCUMENT_ID, state.documentId.value)
+        root.put(KEY_SOURCE_URI, state.sourceUri)
+        root.put(KEY_DISPLAY_NAME, state.displayName)
+        root.put(KEY_CAMERA_X, state.cameraX)
+        root.put(KEY_CAMERA_Y, state.cameraY)
+        root.put(KEY_ZOOM, state.zoom)
+
+        val objects = JSONArray()
+
+        state.objects.forEach { objectState ->
+            val objectJson = JSONObject()
+
+            objectJson.put(KEY_OBJECT_ID, objectState.objectId.value)
+            objectJson.put(KEY_OBJECT_PROJECT_ID, objectState.projectId.value)
+            objectJson.put(KEY_X, objectState.bounds.x)
+            objectJson.put(KEY_Y, objectState.bounds.y)
+            objectJson.put(KEY_WIDTH, objectState.bounds.width)
+            objectJson.put(KEY_HEIGHT, objectState.bounds.height)
+            objectJson.put(KEY_Z_INDEX, objectState.zIndex)
+            objectJson.put(KEY_OBJECT_TYPE, objectState.type.name)
+            objectState.selectedText?.let {
+                objectJson.put(KEY_SELECTED_TEXT, it)
+            }
+            objectState.sourceAnchor?.let {
+                objectJson.put(KEY_ANCHOR, encodeAnchor(it))
+            }
+            objectState.noteText?.let {
+                objectJson.put(KEY_NOTE_TEXT, it)
+            }
+            objectState.linkedExcerptId?.let {
+                objectJson.put(KEY_LINKED_EXCERPT_ID, it.value)
+            }
+            // Tags and color tag (new in schema version)
+            val tagsArray = JSONArray()
+            objectState.tags?.forEach { tagsArray.put(it) }
+            objectJson.put(KEY_TAGS, tagsArray)
+            objectJson.put(KEY_COLOR_TAG, objectState.colorTag)
+
+            objects.put(objectJson)
+        }
+
+        root.put(KEY_OBJECTS, objects)
+
+        val connections = JSONArray()
+
+        state.connections.forEach { connection ->
+            val connectionJson = JSONObject()
+
+            connectionJson.put(
+                KEY_CONNECTION_ID,
+                connection.id.value
+            )
+            connectionJson.put(
+                KEY_CONNECTION_PROJECT_ID,
+                connection.projectId.value
+            )
+            connectionJson.put(
+                KEY_CONNECTION_TYPE,
+                connection.type.name
+            )
+
+            fun writeEndpoint(
+                prefix: String,
+                endpoint: WorkspaceConnectionEndpoint
+            ) {
+                when (endpoint) {
+                    is WorkspaceConnectionEndpoint.DocumentSource -> {
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_TYPE
+                            else
+                                KEY_CONNECTION_TO_TYPE,
+                            "DOCUMENT_SOURCE"
+                        )
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_DOCUMENT_ID
+                            else
+                                KEY_CONNECTION_TO_DOCUMENT_ID,
+                            endpoint.documentId.value
+                        )
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_ANCHOR
+                            else
+                                KEY_CONNECTION_TO_ANCHOR,
+                            encodeAnchor(endpoint.sourceAnchor)
+                        )
+                    }
+
+                    is WorkspaceConnectionEndpoint.WorkspaceObject -> {
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_TYPE
+                            else
+                                KEY_CONNECTION_TO_TYPE,
+                            "WORKSPACE_OBJECT"
+                        )
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_OBJECT_ID
+                            else
+                                KEY_CONNECTION_TO_OBJECT_ID,
+                            endpoint.objectId.value
+                        )
+                    }
+
+                    is WorkspaceConnectionEndpoint.WorkspaceInk -> {
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_TYPE
+                            else
+                                KEY_CONNECTION_TO_TYPE,
+                            "WORKSPACE_INK"
+                        )
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_STROKE_ID
+                            else
+                                KEY_CONNECTION_TO_STROKE_ID,
+                            endpoint.strokeId.value
+                        )
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_POINT_INDEX
+                            else
+                                KEY_CONNECTION_TO_POINT_INDEX,
+                            endpoint.pointIndex
+                        )
+                    }
+
+                    is WorkspaceConnectionEndpoint.WorkspacePoint -> {
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_TYPE
+                            else
+                                KEY_CONNECTION_TO_TYPE,
+                            "WORKSPACE_POINT"
+                        )
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_POINT_X
+                            else
+                                KEY_CONNECTION_TO_POINT_X,
+                            endpoint.x
+                        )
+                        connectionJson.put(
+                            if (prefix == "from")
+                                KEY_CONNECTION_FROM_POINT_Y
+                            else
+                                KEY_CONNECTION_TO_POINT_Y,
+                            endpoint.y
+                        )
+                    }
+                }
+            }
+
+            writeEndpoint("from", connection.from)
+            writeEndpoint("to", connection.to)
+
+            connections.put(connectionJson)
+        }
+
+        root.put(KEY_CONNECTIONS, connections)
+
+        val strokes = JSONArray()
+
+        state.strokes.forEach { stroke ->
+            val strokeJson = JSONObject()
+
+            strokeJson.put(
+                KEY_STROKE_ID,
+                stroke.id.value
+            )
+            strokeJson.put(
+                KEY_STROKE_TOOL,
+                stroke.tool.name
+            )
+            strokeJson.put(
+                KEY_STROKE_WIDTH,
+                stroke.width.toDouble()
+            )
+            strokeJson.put(
+                KEY_STROKE_OPACITY,
+                stroke.opacity.toDouble()
+            )
+            strokeJson.put(
+                KEY_STROKE_COLOR_ARGB,
+                stroke.colorArgb
+            )
+            strokeJson.put(
+                KEY_STROKE_COORDINATE_SPACE,
+                stroke.coordinateSpace.name
+            )
+
+            val points = JSONArray()
+
+            stroke.points.forEach { point ->
+                points.put(
+                    JSONObject()
+                        .put(KEY_POINT_X, point.x.toDouble())
+                        .put(KEY_POINT_Y, point.y.toDouble())
+                        .put(
+                            KEY_POINT_PRESSURE,
+                            point.pressure.toDouble()
+                        )
+                        .put(
+                            KEY_POINT_TIMESTAMP_NANOS,
+                            point.timestampNanos
+                        )
+                )
+            }
+
+            strokeJson.put(
+                KEY_STROKE_POINTS,
+                points
+            )
+
+            strokes.put(strokeJson)
+        }
+
+        root.put(KEY_STROKES, strokes)
+
+        val documentStrokes = JSONArray()
+
+        state.documentStrokes.forEach { stroke ->
+            require(
+                stroke.coordinateSpace ==
+                    AnnotationSpace.DOCUMENT
+            ) {
+                "Only document-space strokes may be persisted as document strokes"
+            }
+
+            require(stroke.pageIndex >= 0) {
+                "Document stroke page index must be non-negative"
+            }
+
+            val strokeJson = JSONObject()
+
+            strokeJson.put(
+                KEY_STROKE_PAGE_INDEX,
+                stroke.pageIndex
+            )
+            strokeJson.put(
+                KEY_STROKE_ID,
+                stroke.id.value
+            )
+            strokeJson.put(
+                KEY_STROKE_TOOL,
+                stroke.tool.name
+            )
+            strokeJson.put(
+                KEY_STROKE_WIDTH,
+                stroke.width.toDouble()
+            )
+            strokeJson.put(
+                KEY_STROKE_OPACITY,
+                stroke.opacity.toDouble()
+            )
+            strokeJson.put(
+                KEY_STROKE_COLOR_ARGB,
+                stroke.colorArgb
+            )
+            strokeJson.put(
+                KEY_STROKE_COORDINATE_SPACE,
+                stroke.coordinateSpace.name
+            )
+
+            val points = JSONArray()
+
+            stroke.points.forEach { point ->
+                points.put(
+                    JSONObject()
+                        .put(
+                            KEY_POINT_X,
+                            point.x.toDouble()
+                        )
+                        .put(
+                            KEY_POINT_Y,
+                            point.y.toDouble()
+                        )
+                        .put(
+                            KEY_POINT_PRESSURE,
+                            point.pressure.toDouble()
+                        )
+                        .put(
+                            KEY_POINT_TIMESTAMP_NANOS,
+                            point.timestampNanos
+                        )
+                )
+            }
+
+            strokeJson.put(
+                KEY_STROKE_POINTS,
+                points
+            )
+
+            documentStrokes.put(strokeJson)
+        }
+
+        root.put(
+            KEY_DOCUMENT_STROKES,
+            documentStrokes
+        )
+
+        val encoded = root.toString()
         val documentKey = documentStateKey(
             state.projectId,
             state.documentId
@@ -470,9 +534,6 @@ class WorkspacePersistence(context: Context) {
 
         val editor = preferences.edit()
         if (importedNamedWorkspaceId == null) {
-            // Standard save: serialize full workspace once
-            val encoded = serializeWorkspaceToString(state)
-
             editor.putString(
                 PROJECT_STATE_KEY_PREFIX + state.projectId.value,
                 encoded
@@ -489,28 +550,19 @@ class WorkspacePersistence(context: Context) {
             // Keep the shared workspace copy in the named-workspace store only;
             // persist a compact per-document record containing page ink but no
             // duplicated shared objects, connections, or workspace strokes.
-            val sharedEncoded = serializeWorkspaceToString(
-                state,
-                includeObjects = true,
-                includeConnections = true,
-                includeStrokes = true,
-                includeDocumentStrokes = false
-            )
-            val documentEncoded = serializeWorkspaceToString(
-                state,
-                includeObjects = false,
-                includeConnections = false,
-                includeStrokes = false,
-                includeDocumentStrokes = true,
-                cameraX = 0.0,
-                cameraY = 0.0,
-                zoom = 1.0
-            )
+            val sharedRoot = JSONObject(encoded).put(KEY_DOCUMENT_STROKES, JSONArray())
+            val documentRoot = JSONObject(encoded)
+                .put(KEY_OBJECTS, JSONArray())
+                .put(KEY_CONNECTIONS, JSONArray())
+                .put(KEY_STROKES, JSONArray())
+                .put(KEY_CAMERA_X, 0.0)
+                .put(KEY_CAMERA_Y, 0.0)
+                .put(KEY_ZOOM, 1.0)
 
             editor.putString(
                 namedWorkspaceStateKey(state.projectId, importedNamedWorkspaceId),
-                sharedEncoded
-            ).putString(documentKey, documentEncoded)
+                sharedRoot.toString()
+            ).putString(documentKey, documentRoot.toString())
                 .putString(
                     ACTIVE_NAMED_WORKSPACE_PREFIX + state.projectId.value,
                     importedNamedWorkspaceId
@@ -696,13 +748,13 @@ class WorkspacePersistence(context: Context) {
         // Save the legacy and per-document snapshots first so existing installs
         // remain recoverable. The named snapshot intentionally excludes page ink.
         save(state)
-        // Serialize without document strokes for the named workspace
-        val encoded = serializeWorkspaceToString(
-            state,
-            includeDocumentStrokes = false
-        )
+        val documentKey = documentStateKey(state.projectId, state.documentId)
+        val encoded = preferences.getString(documentKey, null)
+            ?: error("Document snapshot missing after save")
+        val root = JSONObject(encoded)
+        root.put(KEY_DOCUMENT_STROKES, JSONArray())
         check(preferences.edit().putString(
-            namedWorkspaceStateKey(state.projectId, workspaceId), encoded
+            namedWorkspaceStateKey(state.projectId, workspaceId), root.toString()
         ).commit()) { "Unable to save named workspace snapshot" }
         setActiveNamedWorkspace(state.projectId, workspaceId)
     }
