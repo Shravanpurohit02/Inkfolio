@@ -5980,11 +5980,20 @@ documentViewport.setInkTool(InkTool.ERASER)
                   pageTexts.clear()
 
                   repeat(pageCount) { pageIndex ->
-                      pageTexts += com.smartnotes.core.model.PageText(
-                          pageIndex = pageIndex,
-                          text = "",
-                          characters = emptyList()
-                      )
+                      try {
+                          pageTexts += com.smartnotes.core.model.PageText(
+                              pageIndex = pageIndex,
+                              text = "",
+                              characters = emptyList()
+                          )
+                      } catch (e: Throwable) {
+                          android.util.Log.e(
+                              "DocumentWorkspace",
+                              "Failed to create PageText for page $pageIndex",
+                              e
+                          )
+                          throw RuntimeException("PageText creation failed for page $pageIndex: ${e.message ?: e.javaClass.name}", e)
+                      }
                   }
 
                   val pages = pageSizes.map { pageSize ->
@@ -6433,12 +6442,15 @@ documentViewport.setInkTool(InkTool.ERASER)
 
                 clearRenderedBitmaps()
 
-                statusText.text =
-                    "Unable to open PDF: " +
-                        (
-                            error.message
-                                ?: error.javaClass.simpleName
-                            )
+                val errorMsg = "Unable to open PDF: " +
+                        (error.message ?: error.javaClass.name) +
+                        "\nCause: ${error.cause?.message ?: error.cause?.javaClass.name}"
+                    statusText.text = errorMsg
+                    android.util.Log.e(
+                        "DocumentWorkspace",
+                        "PDF_LOAD_ERROR: $errorMsg",
+                        error
+                    )
 
                 openButton.isEnabled =
                     true
