@@ -215,6 +215,11 @@ internal object LtprojNativeWorkspaceRestorer {
                 ?: root.optJSONArray("relationships")
                 ?: return emptyList()
 
+        android.util.Log.i(
+            "LtprojImporter",
+            "Found ${connectionsArray.length()} connections in ltproj"
+        )
+
         val connections = ArrayList<PersistedWorkspaceConnection>()
 
         for (index in 0 until connectionsArray.length()) {
@@ -245,6 +250,11 @@ internal object LtprojNativeWorkspaceRestorer {
 
             if (from == to) continue
 
+            android.util.Log.d(
+                "LtprojImporter",
+                "Imported connection $index: ${from} -> ${to} (type=$connectionType)"
+            )
+
             connections +=
                 PersistedWorkspaceConnection(
                     id = ConnectionId.new(),
@@ -264,16 +274,16 @@ internal object LtprojNativeWorkspaceRestorer {
     ): WorkspaceConnectionEndpoint? {
         if (endpointJson == null) return null
 
-        val type = endpointJson.optString("type", "")
+        val type = endpointJson.optString("type", "").uppercase()
 
         return when (type) {
-            "WORKSPACE_POINT" -> {
+            "WORKSPACE_POINT", "POINT", "WORKSPACEPOINT" -> {
                 val x = endpointJson.optDouble("x", 0.0).toFloat()
                 val y = endpointJson.optDouble("y", 0.0).toFloat()
                 WorkspaceConnectionEndpoint.WorkspacePoint(x = x, y = y)
             }
 
-            "WORKSPACE_OBJECT" -> {
+            "WORKSPACE_OBJECT", "OBJECT", "WORKSPACEOBJECT" -> {
                 val objectId =
                     endpointJson.optString("objectId", "")
                         .takeIf { it.isNotBlank() } ?: return null
@@ -282,12 +292,14 @@ internal object LtprojNativeWorkspaceRestorer {
                 )
             }
 
-            "DOCUMENT_SOURCE" -> {
+            "DOCUMENT_SOURCE", "SOURCE", "DOCUMENTSOURCE", "DOCUMENT_ANCHOR", "ANCHOR" -> {
                 val documentId =
                     endpointJson.optString("documentId", "")
                         .takeIf { it.isNotBlank() } ?: return null
                 val anchorJson =
-                    endpointJson.optJSONObject("anchor") ?: return null
+                    endpointJson.optJSONObject("anchor")
+                        ?: endpointJson.optJSONObject("sourceAnchor")
+                        ?: return null
                 val sourceAnchor =
                     decodeSourceAnchor(anchorJson, DocumentId(documentId))
                 WorkspaceConnectionEndpoint.DocumentSource(
@@ -306,7 +318,8 @@ internal object LtprojNativeWorkspaceRestorer {
     ): SourceAnchor {
         // Best-effort decode of a LiquidText source anchor.
         // Falls back to a minimal anchor if fields are missing.
-        val text = anchorJson.optString("text", "").takeIf { it.isNotEmpty() } ?: "[anchor]"
+        val text = anchorJson.optString("text", "")
+            .takeIf { it.isNotEmpty() } ?: "[anchor]"
         val startChar = anchorJson.optInt("startCharacter", 0)
         val endChar =
             anchorJson.optInt("endCharacter", startChar + text.length)
@@ -317,9 +330,13 @@ internal object LtprojNativeWorkspaceRestorer {
         val rectBottom =
             anchorJson.optDouble("rectBottom", rectTop + 20.0)
 
+        // Also try alternative field names
+        val altPageIndex = anchorJson.optInt("page", -1)
+        val pageIndex = if (altPageIndex >= 0) altPageIndex else anchorJson.optInt("pageIndex", 0)
+
         return SourceAnchor(
             documentId = documentId,
-            pageIndex = anchorJson.optInt("pageIndex", 0).coerceAtLeast(0),
+            pageIndex = pageIndex.coerceAtLeast(0),
             range =
                 TextRange(
                     startCharacter = startChar,
