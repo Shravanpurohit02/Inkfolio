@@ -25,6 +25,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
+import android.content.SharedPreferences
+import android.preference.PreferenceManager
 
 /**
  * Foreground service for downloading and installing app updates.
@@ -70,6 +72,8 @@ class UpdateDownloadService : Service() {
     }
 
     private suspend fun downloadAndInstall(url: String, versionName: String, versionCode: Int) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val editor = prefs.edit()
         try {
             // Create temp file for APK
             val apkFile = File(filesDir, "update_apks/update-${versionCode}.apk")
@@ -83,15 +87,17 @@ class UpdateDownloadService : Service() {
             // Verify APK
             if (!isValidApk(apkFile)) {
                 showErrorNotification("Downloaded APK is invalid")
+                editor.putBoolean("update_downloaded", false).apply()
                 return
             }
 
             // Install
             installApk(apkFile, versionName)
-
+            editor.putBoolean("update_downloaded", true).apply()
         } catch (e: Exception) {
             android.util.Log.e("UpdateDownloadService", "Download failed", e)
             showErrorNotification("Download failed: ${e.message}")
+            editor.putBoolean("update_downloaded", false).apply()
         } finally {
             stopSelf()
         }

@@ -4,9 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
+import android.content.SharedPreferences
+import android.preference.PreferenceManager
 import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.LifecycleOwner
@@ -81,15 +80,46 @@ class UpdateManager(
             return
         }
 
+        // Show initial dialog that will be updated as download progresses
+        val downloadDialog = AlertDialog.Builder(context)
+            .setTitle("Downloading Update")
+            .setMessage("Version $versionName is being downloaded...")
+            .setCancelable(false)
+            .setPositiveButton("Cancel") { _, _ -> }
+            .create()
+        downloadDialog.show()
+
         UpdateDownloadService.startDownload(context, downloadUrl, versionName, versionCode)
-        showToast("Downloading update $versionName...")
+
+        // Check after a short delay if download completed via shared prefs
+        owner.lifecycleScope.launch {
+            // Wait for service to finish (it stops itself)
+            delay(2000)
+            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+            val downloaded = prefs.getBoolean("update_downloaded", false)
+            downloadDialog.dismiss()
+            if (downloaded) {
+                showInstallDialog(versionName, versionCode)
+            } else {
+                showToast("Download failed or was cancelled")
+            }
+        }
     }
 
-    private fun canInstallPackages(): Boolean {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            return context.packageManager.canRequestPackageInstalls()
-        }
-        return true
+    private fun showInstallDialog(versionName: String, versionCode: Int) {
+        val dialog = AlertDialog.Builder(context)
+            .setTitle("Update Downloaded")
+            .setMessage("Version $versionName ($versionCode) has been downloaded.\n\nTap Install to install the update now?")
+            .setPositiveButton("Install") { _, _ ->
+                val installIntent = Intent(context, UpdateDownloadService::class.java).apply {
+                    action = UpdateDownloadService.ACTION_INSTALL
+                }
+                context.startActivity(installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            .setNegativeButton("Later") { _, _ -> }
+            .setCancelable(true)
+            .create()
+        dialog.show()
     }
 
     private fun requestInstallPermission() {
