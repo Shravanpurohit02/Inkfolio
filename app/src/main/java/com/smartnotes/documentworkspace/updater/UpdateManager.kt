@@ -6,10 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.preference.PreferenceManager
+import android.os.Build
 import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -106,13 +108,20 @@ class UpdateManager(
         }
     }
 
+    private fun canInstallPackages(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return context.packageManager.canRequestPackageInstalls()
+        }
+        return true
+    }
+
     private fun showInstallDialog(versionName: String, versionCode: Int) {
         val dialog = AlertDialog.Builder(context)
             .setTitle("Update Downloaded")
             .setMessage("Version $versionName ($versionCode) has been downloaded.\n\nTap Install to install the update now?")
             .setPositiveButton("Install") { _, _ ->
                 val installIntent = Intent(context, UpdateDownloadService::class.java).apply {
-                    action = UpdateDownloadService.ACTION_INSTALL
+                    action = "com.smartnotes.documentworkspace.action.INSTALL"
                 }
                 context.startActivity(installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -123,9 +132,9 @@ class UpdateManager(
     }
 
     private fun requestInstallPermission() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                data = Uri.parse("package:${context.packageName}")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val intent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = android.net.Uri.parse("package:${context.packageName}")
             }
             if (context is Activity) {
                 context.startActivityForResult(intent, 1001)
