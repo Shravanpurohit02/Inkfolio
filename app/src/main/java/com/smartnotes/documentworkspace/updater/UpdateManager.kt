@@ -94,7 +94,7 @@ class UpdateManager(
         UpdateDownloadService.startDownload(context, downloadUrl, versionName, versionCode)
 
         // Check after a short delay if download completed via shared prefs
-        owner.lifecycleScope.launch {
+        context.lifecycleScope.launch {
             // Wait for service to finish (it stops itself)
             delay(2000)
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
