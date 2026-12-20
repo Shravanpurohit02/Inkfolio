@@ -7,10 +7,11 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.preference.PreferenceManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -94,9 +95,7 @@ class UpdateManager(
         UpdateDownloadService.startDownload(context, downloadUrl, versionName, versionCode)
 
         // Check after a short delay if download completed via shared prefs
-        context.lifecycleScope.launch {
-            // Wait for service to finish (it stops itself)
-            delay(2000)
+        Handler(Looper.getMainLooper()).postDelayed({
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
             val downloaded = prefs.getBoolean("update_downloaded", false)
             downloadDialog.dismiss()
@@ -105,7 +104,7 @@ class UpdateManager(
             } else {
                 showToast("Download failed or was cancelled")
             }
-        }
+        }, 2000)
     }
 
     private fun canInstallPackages(): Boolean {
