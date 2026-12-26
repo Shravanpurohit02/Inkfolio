@@ -1,6 +1,7 @@
 package com.smartnotes.documentworkspace.updater
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.util.Log
@@ -42,7 +43,12 @@ class UpdateChecker(
     )
 
     /**
-     * Checks for updates asynchronously
+     * Checks for updates asynchronously.
+     *
+     * Safety guard: an update is only reported when the release version is
+     * strictly newer than the installed version AND we have not already
+     * handled (downloaded/installed) that exact release tag. This prevents
+     * the app from re-downloading the same release in a loop.
      */
     suspend fun checkForUpdate(): UpdateResult {
         return try {
@@ -50,18 +56,32 @@ class UpdateChecker(
             if (release == null) {
                 UpdateResult(false, error = "No release found")
             } else {
-                val latestVersionCode = release.assets.firstOrNull { it.name.endsWith(".apk") }
-                    ?.let { extractVersionCodeFromFilename(it.name) }
-                    ?: release.tagName.replace("v", "").replace(".", "").toIntOrNull()
-                    ?: return UpdateResult(false, error = "Could not determine version code")
-
-                val hasUpdate = latestVersionCode > currentVersionCode
-
                 val downloadUrl = release.assets.firstOrNull { it.name.endsWith(".apk") }?.browserDownloadUrl
                     ?: return UpdateResult(false, error = "No APK asset found in release")
 
+                // Derive the release version from the tag name (strip leading "v").
+                val releaseVersion = release.tagName.removePrefix("v").trim()
+
+                // Guard 1: never re-handle a release we have already seen.
+                if (hasSeenVersion(context, release.tagName)) {
+                    Log.i("UpdateChecker", "Release ${release.tagName} already handled; skipping")
+                    return UpdateResult(false, latestVersionName = release.tagName)
+                }
+
+                // Guard 2: only treat as an update when strictly newer than installed.
+                val isNewer = isVersionNewer(releaseVersion, currentVersionName)
+                if (!isNewer) {
+                    Log.i("UpdateChecker", "Release $releaseVersion is not newer than installed $currentVersionName")
+                    return UpdateResult(false, latestVersionName = release.tagName)
+                }
+
+                val latestVersionCode = release.assets.firstOrNull { it.name.endsWith(".apk") }
+                    ?.let { extractVersionCodeFromFilename(it.name) }
+                    ?: releaseVersion.replace(".", "").toIntOrNull()
+                    ?: 0
+
                 UpdateResult(
-                    hasUpdate = hasUpdate,
+                    hasUpdate = true,
                     latestVersionName = release.tagName,
                     latestVersionCode = latestVersionCode,
                     downloadUrl = downloadUrl,
@@ -72,6 +92,23 @@ class UpdateChecker(
             Log.e("UpdateChecker", "Update check failed", e)
             UpdateResult(false, error = e.message ?: "Unknown error")
         }
+    }
+
+    /**
+     * Compares two dotted version strings (e.g. "1.10.2" vs "1.9.0").
+     * Returns true only when [newVersion] is strictly newer than [currentVersion].
+     */
+    private fun isVersionNewer(newVersion: String, currentVersion: String): Boolean {
+        val newParts = newVersion.split(".").map { it.trim().toIntOrNull() ?: 0 }
+        val curParts = currentVersion.split(".").map { it.trim().toIntOrNull() ?: 0 }
+        val size = maxOf(newParts.size, curParts.size)
+        for (i in 0 until size) {
+            val n = newParts.getOrElse(i) { 0 }
+            val c = curParts.getOrElse(i) { 0 }
+            if (n > c) return true
+            if (n < c) return false
+        }
+        return false
     }
 
     private suspend fun fetchLatestRelease(): GitHubRelease? {
@@ -124,6 +161,9 @@ class UpdateChecker(
      * Gets current app version info
      */
     companion object {
+        private const val PREFS_NAME = "inkfolio_update_prefs"
+        private const val KEY_SEEN_VERSION_TAG = "seen_version_tag"
+
         fun getCurrentVersion(context: Context): Pair<Int, String> {
             try {
                 val pm = context.packageManager
@@ -137,6 +177,26 @@ class UpdateChecker(
         fun create(context: Context, githubRepoOwner: String, githubRepoName: String): UpdateChecker {
             val (versionCode, versionName) = getCurrentVersion(context)
             return UpdateChecker(context, githubRepoOwner, githubRepoName, versionCode, versionName)
+        }
+
+        /**
+         * Returns true if we have already handled (downloaded/installed) the
+         * given release tag. Used to prevent re-downloading the same release.
+         */
+        fun hasSeenVersion(context: Context, tag: String): Boolean {
+            return seenPrefs(context).getString(KEY_SEEN_VERSION_TAG, null) == tag
+        }
+
+        /**
+         * Records that the given release tag has been handled so it will not be
+         * offered again. Called when a download is started.
+         */
+        fun markVersionAsSeen(context: Context, tag: String) {
+            seenPrefs(context).edit().putString(KEY_SEEN_VERSION_TAG, tag).apply()
+        }
+
+        private fun seenPrefs(context: Context): SharedPreferences {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
     }
 }

@@ -71,12 +71,21 @@ class UpdateManager(
     }
 
     /**
-     * Starts downloading and installing the update
+     * Starts downloading and installing the update.
+     *
+     * Safety guard: refuses to download a release we have already handled,
+     * so the app can never re-download the same version in a loop.
      */
     fun startUpdate(result: UpdateChecker.UpdateResult) {
         val downloadUrl = result.downloadUrl ?: return
         val versionName = result.latestVersionName ?: "Unknown"
         val versionCode = result.latestVersionCode ?: 0
+
+        // Guard: skip if this exact release was already downloaded/installed.
+        if (UpdateChecker.hasSeenVersion(context, versionName)) {
+            Log.i("UpdateManager", "Release $versionName already handled; skipping download")
+            return
+        }
 
         if (!canInstallPackages()) {
             requestInstallPermission()
@@ -91,6 +100,9 @@ class UpdateManager(
             .setPositiveButton("Cancel") { _, _ -> }
             .create()
         downloadDialog.show()
+
+        // Mark as seen immediately so a repeat check cannot trigger another download.
+        UpdateChecker.markVersionAsSeen(context, versionName)
 
         UpdateDownloadService.startDownload(context, downloadUrl, versionName, versionCode)
 

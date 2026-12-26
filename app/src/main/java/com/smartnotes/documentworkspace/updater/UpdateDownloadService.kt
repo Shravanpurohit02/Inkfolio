@@ -74,6 +74,9 @@ class UpdateDownloadService : Service() {
     private suspend fun downloadAndInstall(url: String, versionName: String, versionCode: Int) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val editor = prefs.edit()
+        // Reset the completion flag so a stale "true" from a previous download
+        // cannot make the UI show an install prompt for this (unfinished) one.
+        editor.putBoolean("update_downloaded", false).apply()
         try {
             // Create temp file for APK
             val apkFile = File(filesDir, "update_apks/update-${versionCode}.apk")
