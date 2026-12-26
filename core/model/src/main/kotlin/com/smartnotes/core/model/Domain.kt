@@ -116,7 +116,7 @@ data class PageText(
     }
 
     companion object {
-        val EMPTY = PageText(pageIndex = -1, text = "", characters = emptyList())
+        val EMPTY = PageText(pageIndex = 0, text = "", characters = emptyList())
 
         fun isEmpty(pageText: PageText?): Boolean =
             pageText == null || pageText.text.isBlank() || pageText.characters.isEmpty()
